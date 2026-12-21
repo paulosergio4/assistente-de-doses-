@@ -4,6 +4,8 @@ Chat no celular em que a Stefania informa medicamento, dose e apresentação e r
 
 > **Regra de segurança:** só usar com paciente **depois que a Stefania conferir os casos** (veja "Conferência da Stefania"). Até lá, é protótipo.
 
+> Os comandos abaixo são de bash. No Windows, use Git Bash ou WSL.
+
 ## Rodar local
 
 ```bash
@@ -32,11 +34,17 @@ npx supabase link --project-ref <PROJECT_REF>
 
 **Crie os dois usuários antes** (Stefania e Paulo): o login usa `shouldCreateUser: false`, então e-mail não cadastrado não consegue entrar. Pelo painel: Authentication → Users → Add user.
 
-Segredos (digite a chave **só no terminal**; nunca coloque em arquivo nem faça commit):
+Segredos. A chave da Anthropic é digitada só no terminal, sem aparecer na tela nem ficar no histórico (`read -rs` não ecoa o que você digita). Nunca coloque a chave em arquivo nem faça commit. `ALLOWED_EMAILS` é separado por vírgula, sem espaços.
 
 ```bash
-npx supabase secrets set ANTHROPIC_API_KEY=<SUA_CHAVE> ALLOWED_EMAILS=email1@exemplo.com,email2@exemplo.com CLAUDE_MODEL=claude-sonnet-5-5
+read -rs ANTHROPIC_KEY
+npx supabase secrets set ANTHROPIC_API_KEY="$ANTHROPIC_KEY" ALLOWED_EMAILS=email1@x.com,email2@x.com CLAUDE_MODEL=claude-sonnet-5-5
+unset ANTHROPIC_KEY
 ```
+
+Se a chave já foi colada alguma vez em arquivo ou chat, revogue e gere outra no console da Anthropic.
+
+`SUPABASE_URL` e `SUPABASE_ANON_KEY` já são fornecidos automaticamente às funções publicadas: não defina como segredo. A URL e a chave anon/publishable para o build do front ficam em Project Settings → API.
 
 Deploy da função:
 
@@ -44,7 +52,12 @@ Deploy da função:
 npx supabase functions deploy chat
 ```
 
-Depois, no painel: Authentication → URL Configuration → Redirect URLs, adicione a URL do site (ex.: `https://<USUARIO>.github.io/meus-projetos/assistente-doses/`).
+Depois, no painel, em Authentication → URL Configuration:
+
+- **Site URL**: a URL do Pages (ex.: `https://<USUARIO>.github.io/meus-projetos/assistente-doses/`).
+- **Redirect URLs**: adicione a URL do Pages e também `http://localhost:5173`.
+
+O envio de e-mail padrão do Supabase tem limite baixo por hora: se você testar o login muitas vezes, os e-mails podem parar de chegar por um tempo.
 
 ## Frontend no GitHub Pages
 
@@ -56,10 +69,7 @@ VITE_SUPABASE_URL=https://<PROJECT_REF>.supabase.co \
 VITE_SUPABASE_ANON_KEY=<ANON_KEY> \
 npm run build
 
-mkdir -p <CAMINHO_DO_REPO>/meus-projetos/assistente-doses
-rm -rf <CAMINHO_DO_REPO>/meus-projetos/assistente-doses/*
-cp -r dist/* <CAMINHO_DO_REPO>/meus-projetos/assistente-doses/
-cd <CAMINHO_DO_REPO>/meus-projetos
+cd "<CAMINHO_DO_REPO_meus-projetos>" && mkdir -p assistente-doses && rm -rf ./assistente-doses/* && cp -r <CAMINHO_DESTE_REPO>/dist/. ./assistente-doses/
 git add assistente-doses
 git commit -m "assistente-doses: deploy"
 git push
@@ -67,7 +77,7 @@ git push
 
 ## Teste no celular
 
-Abra o site, entre com o e-mail cadastrado e rode cada caso de `evals/casos.md` ("Novo caso" entre eles). Compare com o "Esperado" de cada um; todos devem bater.
+Abra o site, entre com o e-mail cadastrado e rode cada caso de `evals/casos.md`. Comece uma conversa nova (botão "Novo caso") antes de cada caso, para um não influenciar o outro. Compare com o "Esperado" de cada um; todos devem bater.
 
 ## Conferência da Stefania
 

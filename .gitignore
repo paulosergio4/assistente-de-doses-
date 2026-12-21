@@ -2,3 +2,5 @@
 node_modules/
 dist/
 deno.lock
+.env*.local
+*.local
