@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { createChat, TRIM_NOTICE } from '../web/chat.ts'
+import { createChat, TRIM_NOTICE, UserFacingError } from '../web/chat.ts'
 
 test('ask acumula histórico e envia tudo', async () => {
   const sent: any[] = []
@@ -79,4 +79,19 @@ test('M2: aviso único quando o corte descarta mensagens antigas, e nunca vai ao
   for (const p of sent) expect(p.some((m: any) => m.content === TRIM_NOTICE)).toBe(false)
   c.reset()
   expect(c.trimmed).toBe(false)
+})
+
+test('erro com mensagem própria aparece para o usuário e fica fora do payload', async () => {
+  const sent: any[] = []
+  let fail = true
+  const c = createChat(async (m) => {
+    sent.push(m)
+    if (fail) throw new UserFacingError('Este e-mail não tem acesso ao assistente.')
+    return 'ok'
+  })
+  await c.ask('a')
+  expect(c.messages.at(-1)).toMatchObject({ content: 'Este e-mail não tem acesso ao assistente.', error: true })
+  fail = false
+  await c.ask('b')
+  expect(sent.at(-1).map((m: any) => m.content)).toEqual(['b'])
 })

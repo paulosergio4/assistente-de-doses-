@@ -4,6 +4,9 @@ export const MAX_MESSAGES = 40
 export const MAX_CHARS = 19_000 // backend rejeita > 20 000
 export const ERROR_TEXT = 'Sem conexão ou erro no servidor. Tente de novo.'
 export const TOO_LONG_TEXT = 'Mensagem muito longa. Encurte e tente de novo.'
+/** Erro com mensagem própria para mostrar ao usuário (ex.: e-mail sem acesso). */
+export class UserFacingError extends Error {}
+
 export const TRIM_NOTICE = 'Conversa longa: as primeiras mensagens não estão mais sendo enviadas. Se o caso mudou, use Novo caso.'
 
 // Monta o payload: ignora avisos locais e trocas que falharam (mensagem do usuário + erro),
@@ -41,8 +44,9 @@ export function createChat(send: (msgs: WireMsg[]) => Promise<string>) {
       let reply: Msg
       try {
         reply = { role: 'assistant', content: await send(out) }
-      } catch {
-        reply = { role: 'assistant', content: ERROR_TEXT, error: true }
+      } catch (e) {
+        const content = e instanceof UserFacingError ? e.message : ERROR_TEXT
+        reply = { role: 'assistant', content, error: true }
       }
       if (gen !== generation) return // caso foi reiniciado enquanto esperava
       state.messages.push(reply)
