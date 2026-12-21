@@ -296,3 +296,70 @@ describe('M3/M5', () => {
     expect(r.warnings.join(' ')).toMatch(/diluir/)
   })
 })
+
+describe('I2: resumo em toda ferramenta', () => {
+  const res = (name: string, input: unknown) => {
+    const r = ok(name, input) as any
+    expect(typeof r.resumo).toBe('string')
+    return r.resumo as string
+  }
+  test('toda ferramenta ok devolve resumo', () => {
+    const r = runTool('velocidade_infusao', { volumeMl: 1000, hours: 24 })
+    expect(r.ok && 'resumo' in r).toBe(true)
+  })
+  test('calcular_dose', () => {
+    expect(res('calcular_dose', { value: 100, unit: 'mg', basis: 'por_kg', period: 'por_dia', weightKg: 18, intervalHours: 12 }))
+      .toBe('**900 mg por dose** (1.800 mg/dia)')
+    expect(res('calcular_dose', { value: 50, unit: 'mg', basis: 'por_kg', period: 'por_dose', weightKg: 30, maxPerDose: 1000 }))
+      .toBe('**1.000 mg por dose** (limitada ao teto informado)')
+  })
+  test('quanto_administrar: frasco, gotas, comprimido', () => {
+    expect(res('quanto_administrar', { amount: 900, unit: 'mg', presentation: frasco })).toBe('**9 mL** (900 mg; abrir 1 frasco)')
+    const gotas = { name: 'Dipirona', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 }
+    expect(res('quanto_administrar', { amount: 180, unit: 'mg', presentation: gotas })).toBe('**0,36 mL ≈ 7 gotas** (180 mg)')
+    expect(res('quanto_administrar', { amount: 1000, unit: 'mg', presentation: { name: 'X 500', form: 'comprimido', amountPerUnit: 500, amountUnit: 'mg' } }))
+      .toBe('**2 comprimidos** (1.000 mg)')
+  })
+  test('gotas arredondadas no core, com passo', () => {
+    const gotas = { name: 'Dipirona', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 }
+    const r = ok('quanto_administrar', { amount: 180, unit: 'mg', presentation: gotas }).result as any
+    expect(r.gotasArredondadas).toBe(7)
+    expect(r.steps).toContain('7,2 gotas ≈ 7 gotas')
+  })
+  test('menos de meia gota: avisa e não diz 0 gotas', () => {
+    const p = { name: 'Y', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 }
+    const r = ok('quanto_administrar', { amount: 5, unit: 'mg', presentation: p }) as any
+    expect(r.resumo).not.toMatch(/0 gotas/)
+    expect(r.warnings.join(' ')).toMatch(/menos de meia gota/i)
+  })
+  test('velocidade_infusao e Holliday-Segar', () => {
+    expect(res('velocidade_infusao', { volumeMl: 1000, hours: 24 })).toBe('**41,67 mL/h** (1.000 mL em 24 h)')
+    expect(res('velocidade_infusao', { maintenanceWeightKg: 25 })).toBe('**1.600 mL/dia = 66,67 mL/h** (Holliday-Segar, 25 kg)')
+  })
+  test('dose_continua', () => {
+    expect(res('dose_continua', { dose: 0.1, unit: 'mcg', per: 'min', basis: 'por_kg', concentration: 64, concUnit: 'mcg', weightKg: 70 }))
+      .toBe('**6,56 mL/h**')
+  })
+  test('gotas_por_minuto arredonda no core', () => {
+    const m = ok('gotas_por_minuto', { mlH: 6.5625, set: 'macro' }) as any
+    expect(m.result.gotasPorMinutoArredondadas).toBe(2)
+    expect(m.result.steps).toContain('2,19 gotas/min ≈ 2 gotas/min')
+    expect(m.resumo).toBe('**2 gotas/min** (macrogotas; 6,56 mL/h)')
+    expect(res('gotas_por_minuto', { mlH: 6.5625, ageYears: 5 })).toBe('**7 microgotas/min** (microgotas; 6,56 mL/h)')
+    expect(res('gotas_por_minuto', { mlH: 60, dropsPerMlSet: 15 })).toBe('**15 gotas/min** (equipo 15 gotas/mL; 60 mL/h)')
+  })
+  test('misturar e montar_solucao', () => {
+    const noraAmp = { name: 'Nora', form: 'ampola', amountPerUnit: 4, amountUnit: 'mg', volumePerUnitMl: 4 }
+    const sg = { name: 'SG 5%', form: 'bolsa', amountPerUnit: 0, amountUnit: 'mg', volumePerUnitMl: 250 }
+    expect(res('misturar', { unit: 'mcg', components: [{ presentation: noraAmp, volumeMl: 16 }, { presentation: sg, volumeMl: 234 }] }))
+      .toBe('**64 mcg/mL** (16.000 mcg em 250 mL)')
+    const sf = { percent: 0.9, volumeMl: 500, form: 'bolsa', name: 'SF 0,9%', substanceId: 'nacl' }
+    expect(res('montar_solucao', { targetPercent: 3, diluent: sf, bagVolumeMl: 500, additive: { percent: 20, volumeMl: 10, form: 'ampola', name: 'NaCl 20%', substanceId: 'nacl' } }))
+      .toBe('**61,8 mL de NaCl 20%** (6,18 ampolas) em 500 mL; volume final 561,8 mL')
+    expect(res('montar_solucao', { targetPercent: 3, diluent: sf, bagVolumeMl: 500, additive: { percent: 10, volumeMl: 10, form: 'ampola', name: 'NaCl 10%', substanceId: 'nacl' } }))
+      .toBe('**150 mL de NaCl 10%** (15 ampolas) em 500 mL; volume final 650 mL')
+  })
+  test('converter_mg_meq', () => {
+    expect(res('converter_mg_meq', { value: 100, from: 'mEq', to: 'mg', substanceId: 'nacl' })).toBe('**5.844 mg** (100 mEq; Cloreto de sódio)')
+  })
+})

@@ -72,5 +72,27 @@
     "input": { "value": 100, "unit": "mg", "basis": "por_kg", "period": "por_dia", "weightKg": 10, "intervalHours": 12 },
     "esperado": { "campo": "perDose", "valor": 500, "tolerancia": 5 },
     "conferidoPor": null
+  },
+  {
+    "id": "noradrenalina-sg5-64mcg",
+    "descricao": "Noradrenalina 4 amp 4 mg/4 mL + 234 mL SG 5% (diluente, amountPerUnit 0) = 64 mcg/mL",
+    "tool": "misturar",
+    "input": { "unit": "mcg", "components": [
+      { "presentation": { "name": "Noradrenalina 4 mg/4 mL", "form": "ampola", "amountPerUnit": 4, "amountUnit": "mg", "volumePerUnitMl": 4 }, "volumeMl": 16 },
+      { "presentation": { "name": "SG 5%", "form": "bolsa", "amountPerUnit": 0, "amountUnit": "mg", "volumePerUnitMl": 250 }, "volumeMl": 234 }
+    ] },
+    "esperado": { "campo": "concentrationPerMl", "valor": 64, "tolerancia": 6 },
+    "conferidoPor": null
+  },
+  {
+    "id": "kcl-em-sf-potassio",
+    "descricao": "KCl 19,1% 10 mL em SF 0,9% 500 mL: K = 25,62 mEq / 510 mL = 0,0502 mEq/mL (Na do SF fora da conta)",
+    "tool": "misturar",
+    "input": { "unit": "mEq", "substanceId": "kcl", "components": [
+      { "presentation": { "percent": 19.1, "volumeMl": 10, "form": "ampola", "name": "KCl 19,1%", "substanceId": "kcl" }, "volumeMl": 10 },
+      { "presentation": { "percent": 0.9, "volumeMl": 500, "form": "bolsa", "name": "SF 0,9%", "substanceId": "nacl" }, "volumeMl": 500 }
+    ] },
+    "esperado": { "campo": "concentrationPerMl", "valor": 0.050236, "tolerancia": 5 },
+    "conferidoPor": null
   }
 ]

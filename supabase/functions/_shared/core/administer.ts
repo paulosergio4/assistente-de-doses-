@@ -9,6 +9,8 @@ export type AdministerResult = {
   units: number
   unitsRounded: number
   drops?: number
+  /** Gotas inteiras (arredondadas no core); 0 quando é menos de meia gota (há aviso). */
+  gotasArredondadas?: number
   steps: string[]
   warnings: string[]
 }
@@ -56,6 +58,10 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
     if (p.dropsPerMl !== undefined) {
       result.drops = exactMl * p.dropsPerMl
       steps.push(`${fmtNum(exactMl)} mL × ${fmtNum(p.dropsPerMl)} gotas/mL = ${fmtNum(result.drops)} gotas`)
+      const g = Math.round(result.drops)
+      result.gotasArredondadas = g
+      if (wasRounded(g, result.drops)) steps.push(`${fmtNum(result.drops)} gotas ≈ ${g} gotas`)
+      if (g === 0) warnings.push('Menos de meia gota; não dá para medir em gotas. Considerar diluir ou outra apresentação.')
     }
   }
 

@@ -137,6 +137,12 @@ describe('prompt', () => {
     expect(SYSTEM_PROMPT).toContain('Se a ferramenta devolver `missing`, pergunte esse dado.')
     expect(SYSTEM_PROMPT).toMatch(/nunca sugere dose/i)
   })
+  test('I2: 1ª linha copia resumo', () => {
+    expect(SYSTEM_PROMPT).toContain('A 1ª linha copia `resumo` da ferramenta, sem mudar números.')
+  })
+  test('I1: idade e peso sempre', () => {
+    expect(SYSTEM_PROMPT).toContain('Se faltar idade ou peso do paciente, pergunte antes de calcular.')
+  })
 })
 
 describe('createClaudeClient', () => {

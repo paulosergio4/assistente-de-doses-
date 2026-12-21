@@ -3,7 +3,8 @@ import { fmtNum as fmt } from './format.ts'
 import { SUBSTANCES } from './substances.ts'
 import { convertAmount, fromPercent, ConcentrationError, type Form, type Presentation } from './presentation.ts'
 import { computeDose, InvalidInputError, MissingDataError } from './dose.ts'
-import { amountToAdminister } from './administer.ts'
+import { amountToAdminister, roundVolumeMl, wasRounded } from './administer.ts'
+import { formLabel } from './labels.ts'
 import { continuousToMlH, defaultDropSet, dropsPerMin, maintenanceHollidaySegar, rateMlH } from './infusion.ts'
 import { buildSolution, ImpossibleDilutionError, mix, SoluteError, type Component } from './dilution.ts'
 import type { AmountUnit, MassUnit } from './units.ts'
@@ -250,13 +251,23 @@ export const TOOLS: { name: string; description: string; input_schema: object }[
 ]
 
 // ---- implementações ----
+/** Gotas/min inteiras (arredondadas no core), com o passo; menos de meia gota/min → aviso e mostra o decimal. */
+function roundDrops(d: number, label: string, steps: string[]): { n: number; text: string; warnings: string[] } {
+  const n = Math.round(d)
+  if (wasRounded(n, d)) steps.push(`${fmt(d)} ${label}/min ≈ ${n} ${label}/min`)
+  if (n === 0) return { n, text: `${fmt(d)} ${label}/min`, warnings: ['Menos de meia gota por minuto; não dá para controlar em gotas (considerar bomba de infusão).'] }
+  return { n, text: `${n} ${label}/min`, warnings: [] }
+}
+
 export type ToolResult =
-  | { ok: true; result: unknown; warnings: string[] }
+  | { ok: true; result: unknown; resumo: string; warnings: string[] }
   | { ok: false; error: string; missing?: string }
 
-type Impl = (o: Obj) => { result: unknown; warnings?: string[] }
+/** resumo: resultado principal em pt-BR, já arredondado no core; o modelo copia na 1ª linha. */
+type Impl = (o: Obj) => { result: unknown; resumo: string; warnings?: string[] }
 
 const BY_VOLUME_FORMS: readonly string[] = ['gotas', 'solucao_oral']
+const OPEN_WHOLE: readonly string[] = ['ampola', 'frasco', 'bolsa']
 
 const IMPLS: Record<string, Impl> = {
   calcular_dose(o) {
@@ -270,7 +281,8 @@ const IMPLS: Record<string, Impl> = {
       intervalHours: num(o, 'intervalHours'),
       maxPerDose: num(o, 'maxPerDose'),
     })
-    return { result: r }
+    const extra = r.cappedByMax ? 'limitada ao teto informado' : r.perDay !== undefined ? `${fmt(r.perDay)} ${r.unit}/dia` : ''
+    return { result: r, resumo: `**${fmt(r.perDose)} ${r.unit} por dose**${extra ? ` (${extra})` : ''}` }
   },
   quanto_administrar(o) {
     const amount = nreq(o, 'amount')
@@ -282,20 +294,31 @@ const IMPLS: Record<string, Impl> = {
     const { warnings: _w, ...noWarn } = r
     const { units: _u, unitsRounded: _ur, ...rest } = noWarn
     const result = byVolume ? rest : noWarn
-    return { result, warnings: [...r.warnings, ...sanityWarnings({ volumeMl: r.volumeMl, unitsRounded: byVolume ? undefined : r.unitsRounded })] }
+    const qty = `${fmt(amount)} ${unit}`
+    let resumo: string
+    if (r.volumeMl !== undefined) {
+      const g = r.gotasArredondadas
+      const head = g !== undefined && g > 0 ? `${fmt(r.volumeMl)} mL ≈ ${g} gotas` : `${fmt(r.volumeMl)} mL`
+      const open = OPEN_WHOLE.includes(p.form) ? `; abrir ${fmt(r.unitsRounded)} ${formLabel(p.form, r.unitsRounded)}` : ''
+      const lessDrop = g === 0 ? '; menos de meia gota' : ''
+      resumo = `**${head}** (${qty}${open}${lessDrop})`
+    } else {
+      resumo = `**${fmt(r.units)} ${formLabel(p.form, r.units)}** (${qty})`
+    }
+    return { result, resumo, warnings: [...r.warnings, ...sanityWarnings({ volumeMl: r.volumeMl, unitsRounded: byVolume ? undefined : r.unitsRounded })] }
   },
   velocidade_infusao(o) {
     const w = num(o, 'maintenanceWeightKg')
     if (w !== undefined) {
       if (has(o, 'volumeMl') || has(o, 'hours')) throw new ValidationError('Informe maintenanceWeightKg OU volumeMl e hours, não os dois')
       const r = maintenanceHollidaySegar(w)
-      return { result: r, warnings: sanityWarnings({ mlH: r.mlH }) }
+      return { result: r, resumo: `**${fmt(r.mlDay)} mL/dia = ${fmt(r.mlH)} mL/h** (Holliday-Segar, ${fmt(w)} kg)`, warnings: sanityWarnings({ mlH: r.mlH }) }
     }
     const volumeMl = nreq(o, 'volumeMl')
     const hours = nreq(o, 'hours')
     const mlH = rateMlH(volumeMl, hours)
     const steps = [`${fmt(volumeMl)} mL ÷ ${fmt(hours)} h = ${fmt(mlH)} mL/h`]
-    return { result: { mlH, steps }, warnings: sanityWarnings({ mlH }) }
+    return { result: { mlH, steps }, resumo: `**${fmt(mlH)} mL/h** (${fmt(volumeMl)} mL em ${fmt(hours)} h)`, warnings: sanityWarnings({ mlH }) }
   },
   dose_continua(o) {
     const r = continuousToMlH(
@@ -303,7 +326,7 @@ const IMPLS: Record<string, Impl> = {
       oneOf(o, 'basis', CONT_BASES, true), nreq(o, 'concentration'), oneOf(o, 'concUnit', MASS_UNITS, true),
       num(o, 'weightKg'),
     )
-    return { result: r, warnings: sanityWarnings({ mlH: r.mlH }) }
+    return { result: r, resumo: `**${fmt(r.mlH)} mL/h**`, warnings: sanityWarnings({ mlH: r.mlH }) }
   },
   gotas_por_minuto(o) {
     const mlH = nreq(o, 'mlH')
@@ -313,7 +336,12 @@ const IMPLS: Record<string, Impl> = {
     if (factor !== undefined) {
       const d = dropsPerMin(mlH, set ?? 'macro', factor)
       steps.push(`${fmt(mlH)} mL/h × ${fmt(factor)} gotas/mL ÷ 60 = ${fmt(d)} gotas/min`)
-      return { result: { dropsPerMin: d, dropsPerMlSet: factor, steps }, warnings: sanityWarnings({ mlH }) }
+      const g = roundDrops(d, 'gotas', steps)
+      return {
+        result: { dropsPerMin: d, gotasPorMinutoArredondadas: g.n, dropsPerMlSet: factor, steps },
+        resumo: `**${g.text}** (equipo ${fmt(factor)} gotas/mL; ${fmt(mlH)} mL/h)`,
+        warnings: [...g.warnings, ...sanityWarnings({ mlH })],
+      }
     }
     if (set === undefined) {
       const age = num(o, 'ageYears', { positive: false })
@@ -323,7 +351,12 @@ const IMPLS: Record<string, Impl> = {
     }
     const d = dropsPerMin(mlH, set)
     steps.push(set === 'macro' ? `${fmt(mlH)} mL/h × 20 gotas/mL ÷ 60 = ${fmt(d)} gotas/min` : `${fmt(mlH)} mL/h = ${fmt(d)} microgotas/min`)
-    return { result: { dropsPerMin: d, set, steps }, warnings: sanityWarnings({ mlH }) }
+    const g = roundDrops(d, set === 'macro' ? 'gotas' : 'microgotas', steps)
+    return {
+      result: { dropsPerMin: d, gotasPorMinutoArredondadas: g.n, set, steps },
+      resumo: `**${g.text}** (${set === 'macro' ? 'macrogotas' : 'microgotas'}; ${fmt(mlH)} mL/h)`,
+      warnings: [...g.warnings, ...sanityWarnings({ mlH })],
+    }
   },
   misturar(o) {
     const unit = oneOf(o, 'unit', AMOUNT_UNITS, true)
@@ -337,7 +370,8 @@ const IMPLS: Record<string, Impl> = {
     const solute = str(o, 'solute')
     if (sub !== undefined && solute !== undefined) throw new ValidationError('Informe substanceId OU solute (a substância desejada), não os dois')
     const { warnings, ...result } = mix(components, unit, sub ?? solute)
-    return { result, warnings }
+    const resumo = `**${fmt(result.concentrationPerMl)} ${unit}/mL** (${fmt(result.totalAmount)} ${unit} em ${fmt(result.totalVolumeMl)} mL)`
+    return { result, resumo, warnings }
   },
   montar_solucao(o) {
     let concentrationPerMl: number
@@ -356,7 +390,8 @@ const IMPLS: Record<string, Impl> = {
     const additive = parsePresentation(o.additive, 'additive')
     if (additive.volumePerUnitMl === undefined) throw new ValidationError('Dado ausente: "additive.volumePerUnitMl" é obrigatório', 'additive.volumePerUnitMl')
     const { warnings, ...r } = buildSolution({ concentrationPerMl, unit }, { presentation: diluent, bagVolumeMl }, additive)
-    return { result: r, warnings: [...warnings, ...sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) })] }
+    const resumo = `**${fmt(roundVolumeMl(r.additiveVolumeMl))} mL de ${additive.name}** (${fmt(r.additiveUnits)} ${formLabel(additive.form, r.additiveUnits)}) em ${fmt(bagVolumeMl)} mL; volume final ${fmt(roundVolumeMl(r.finalVolumeMl))} mL`
+    return { result: r, resumo, warnings: [...warnings, ...sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) })] }
   },
   converter_mg_meq(o) {
     const value = nreq(o, 'value')
@@ -365,7 +400,7 @@ const IMPLS: Record<string, Impl> = {
     const sub = oneOf(o, 'substanceId', SUBSTANCE_IDS)
     const out = convertAmount(value, from, to, sub)
     const steps = [`${fmt(value)} ${from} = ${fmt(out)} ${to}${sub ? ` (${SUBSTANCES[sub].name})` : ''}`]
-    return { result: { value: out, unit: to, steps } }
+    return { result: { value: out, unit: to, steps }, resumo: `**${fmt(out)} ${to}** (${fmt(value)} ${from}${sub ? `; ${SUBSTANCES[sub].name}` : ''})` }
   },
 }
 
@@ -374,8 +409,8 @@ export function runTool(name: string, input: unknown): ToolResult {
   try {
     if (!Object.hasOwn(IMPLS, name)) return { ok: false, error: `Ferramenta desconhecida: "${name}"` }
     const o = input === undefined || input === null ? {} : asObj(input, 'input')
-    const { result, warnings } = IMPLS[name](o)
-    return { ok: true, result, warnings: warnings ?? [] }
+    const { result, resumo, warnings } = IMPLS[name](o)
+    return { ok: true, result, resumo, warnings: warnings ?? [] }
   } catch (e) {
     if (e instanceof ValidationError) return e.missing ? { ok: false, error: e.message, missing: e.missing } : { ok: false, error: e.message }
     if (e instanceof MissingDataError) return { ok: false, error: e.message, missing: e.field }
