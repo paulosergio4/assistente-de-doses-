@@ -26,3 +26,40 @@ test('envia só as últimas 40 mensagens, terminando em user', async () => {
   expect(last[0].role).toBe('user')
   expect(last.at(-1).content).toBe('m29')
 })
+
+test('trocas que falharam não voltam ao modelo (nem erro, nem usuário duplicado)', async () => {
+  let fail = true
+  const sent: any[][] = []
+  const c = createChat(async (m) => { sent.push(m.map((x) => ({ ...x }))); if (fail) throw new Error('x'); return 'ok' })
+  await c.ask('a')
+  fail = false
+  await c.ask('a de novo')
+  expect(sent[1]).toEqual([{ role: 'user', content: 'a de novo' }])
+  expect(c.messages.map((m) => m.content)).toEqual(['a', expect.stringMatching(/erro/i), 'a de novo', 'ok'])
+})
+test('limita por caracteres e começa em user', async () => {
+  const sent: any[][] = []
+  const c = createChat(async (m) => { sent.push(m.map((x) => ({ ...x }))); return 'r'.repeat(5000) })
+  for (let i = 0; i < 6; i++) await c.ask('u'.repeat(3000) + i)
+  for (const p of sent) {
+    expect(p.reduce((n, m) => n + m.content.length, 0)).toBeLessThanOrEqual(19000)
+    expect(p[0].role).toBe('user')
+    expect(p.at(-1).role).toBe('user')
+  }
+})
+test('mensagem sozinha acima do limite não chama o servidor', async () => {
+  let calls = 0
+  const c = createChat(async () => { calls++; return 'x' })
+  await c.ask('z'.repeat(19001))
+  expect(calls).toBe(0)
+  expect(c.messages.at(-1)?.content).toBe('Mensagem muito longa. Encurte e tente de novo.')
+})
+test('resposta de caso anterior é descartada após reset', async () => {
+  let release!: (s: string) => void
+  const c = createChat(() => new Promise<string>((r) => { release = r }))
+  const p = c.ask('a')
+  c.reset()
+  release('velha')
+  await p
+  expect(c.messages).toEqual([])
+})

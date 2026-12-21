@@ -18,7 +18,7 @@ export function onAuthChange(cb: (signedIn: boolean) => void) {
 export async function sendMagicLink(email: string): Promise<string | null> {
   const { error } = await supabase!.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: location.href.split('#')[0] },
+    options: { emailRedirectTo: location.href.split('#')[0], shouldCreateUser: false },
   })
   return error ? error.message : null
 }
