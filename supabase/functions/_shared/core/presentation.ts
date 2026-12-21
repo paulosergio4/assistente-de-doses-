@@ -10,6 +10,8 @@ export type Presentation = {
   amountUnit: AmountUnit
   volumePerUnitMl?: number
   substanceId?: string
+  /** Soluto/princípio ativo em texto (ex.: "noradrenalina", "glicose") quando não há substanceId; só identifica a substância. */
+  solute?: string
   dropsPerMl?: number
 }
 

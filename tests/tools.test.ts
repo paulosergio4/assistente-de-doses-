@@ -235,3 +235,46 @@ describe('rodada de correção 1', () => {
     }
   })
 })
+
+describe('C1: misturar/montar_solucao por soluto', () => {
+  const noraAmp = { name: 'Nora 4 mg/4 mL', form: 'ampola', amountPerUnit: 4, amountUnit: 'mg', volumePerUnitMl: 4 }
+  const sg5 = { percent: 5, volumeMl: 250, name: 'SG 5%', form: 'bolsa' }
+  const kcl = { percent: 19.1, volumeMl: 10, form: 'ampola', name: 'KCl 19,1%', substanceId: 'kcl' }
+  const sf = { percent: 0.9, volumeMl: 500, form: 'bolsa', name: 'SF 0,9%', substanceId: 'nacl' }
+  test('caso confirmado: 234 mL SG 5% em % + noradrenalina → erro claro, não 46,86 mg/mL', () => {
+    const r = runTool('misturar', { unit: 'mg', components: [{ presentation: noraAmp, volumeMl: 16 }, { presentation: sg5, volumeMl: 234 }] })
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.error).toMatch(/substâncias diferentes/)
+  })
+  test('SG 5% como diluente (amountPerUnit 0) → 64 mcg/mL', () => {
+    const r = ok('misturar', { unit: 'mcg', components: [{ presentation: noraAmp, volumeMl: 16 }, { presentation: { name: 'SG 5%', form: 'bolsa', amountPerUnit: 0, amountUnit: 'mg', volumePerUnitMl: 250 }, volumeMl: 234 }] })
+    expect((r.result as any).concentrationPerMl).toBeCloseTo(64, 9)
+  })
+  test('SG 5% com solute glicose e alvo solute noradrenalina → 64 mcg/mL com aviso', () => {
+    const r = ok('misturar', { unit: 'mcg', solute: 'noradrenalina', components: [
+      { presentation: { ...noraAmp, solute: 'noradrenalina' }, volumeMl: 16 },
+      { presentation: { ...sg5, solute: 'glicose' }, volumeMl: 234 },
+    ] })
+    expect((r.result as any).concentrationPerMl).toBeCloseTo(64, 9)
+    expect(r.warnings.join(' ')).toMatch(/outra substância/)
+  })
+  test('KCl 19,1% em SF 0,9%, mEq: sem alvo é erro; com substanceId kcl → 0,0502', () => {
+    const comps = [{ presentation: kcl, volumeMl: 10 }, { presentation: sf, volumeMl: 500 }]
+    expect(runTool('misturar', { unit: 'mEq', components: comps }).ok).toBe(false)
+    const r = ok('misturar', { unit: 'mEq', substanceId: 'kcl', components: comps })
+    expect((r.result as any).concentrationPerMl).toBeCloseTo(25.62 / 510, 4)
+    expect(r.warnings.join(' ')).toMatch(/SF 0,9% contém outra substância; não entrou na conta/)
+  })
+  test('misturar: substanceId e solute juntos é erro; substanceId fora da lista é erro', () => {
+    expect(runTool('misturar', { unit: 'mEq', substanceId: 'kcl', solute: 'x', components: [{ presentation: kcl, volumeMl: 10 }] }).ok).toBe(false)
+    expect(runTool('misturar', { unit: 'mEq', substanceId: 'potassio', components: [{ presentation: kcl, volumeMl: 10 }] }).ok).toBe(false)
+  })
+  test('montar_solucao KCl em SF 0,9% funciona e avisa do diluente', () => {
+    const r = ok('montar_solucao', { targetConcentration: 0.04, targetUnit: 'mEq', diluent: sf, bagVolumeMl: 500, additive: kcl })
+    expect((r.result as any).additiveVolumeMl).toBeCloseTo((500 * 0.04) / (1910 / 74.55 / 10 - 0.04), 5)
+    expect(r.warnings.join(' ')).toMatch(/diluente contém outra substância/)
+  })
+  test('esquema descreve diluente de outra substância como amountPerUnit 0', () => {
+    expect(JSON.stringify(TOOLS)).toMatch(/outra substância[^"]*amountPerUnit 0/)
+  })
+})

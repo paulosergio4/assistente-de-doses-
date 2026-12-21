@@ -5,7 +5,7 @@ import { convertAmount, fromPercent, ConcentrationError, type Form, type Present
 import { computeDose, InvalidInputError, MissingDataError } from './dose.ts'
 import { amountToAdminister } from './administer.ts'
 import { continuousToMlH, defaultDropSet, dropsPerMin, maintenanceHollidaySegar, rateMlH } from './infusion.ts'
-import { buildSolution, ImpossibleDilutionError, mix, type Component } from './dilution.ts'
+import { buildSolution, ImpossibleDilutionError, mix, SoluteError, type Component } from './dilution.ts'
 import type { AmountUnit, MassUnit } from './units.ts'
 
 // ---- listas de valores permitidos: fonte única para schema e validação ----
@@ -84,6 +84,7 @@ function parsePresentation(v: unknown, field: string, allowZeroAmount = false): 
   if (sub !== undefined && !Object.hasOwn(SUBSTANCES, sub)) {
     throw new ValidationError(`"${field}.substanceId" deve ser um de: ${SUBSTANCE_IDS.join(', ')}`)
   }
+  const solute = (() => { try { return str(o, 'solute') } catch { throw new ValidationError(`"${field}.solute" deve ser um texto não vazio`) } })()
   const wrap = <T>(fn: () => T): T => {
     try { return fn() } catch (e) {
       if (e instanceof ValidationError) {
@@ -100,6 +101,7 @@ function parsePresentation(v: unknown, field: string, allowZeroAmount = false): 
       const p = fromPercent(percentOf(o, 'percent'), nreq(o, 'volumeMl'), oneOf(o, 'form', FORMS, true) as Form, str(o, 'name', true) as string, sub)
       const dpm = num(o, 'dropsPerMl'); if (dpm !== undefined) p.dropsPerMl = dpm
       if (p.substanceId === undefined) delete p.substanceId
+      if (solute !== undefined) p.solute = solute
       return p
     }
     const p: Presentation = {
@@ -110,6 +112,7 @@ function parsePresentation(v: unknown, field: string, allowZeroAmount = false): 
     }
     const vol = num(o, 'volumePerUnitMl'); if (vol !== undefined) p.volumePerUnitMl = vol
     if (sub !== undefined) p.substanceId = sub
+    if (solute !== undefined) p.solute = solute
     const dpm = num(o, 'dropsPerMl'); if (dpm !== undefined) p.dropsPerMl = dpm
     return p
   })
@@ -120,7 +123,7 @@ const NUM = { type: 'number' }
 const PRESENTATION_SCHEMA = {
   type: 'object',
   description:
-    'Apresentação/item disponível. Forma explícita: name, form, amountPerUnit (quantidade por unidade, ex.: 500), amountUnit, volumePerUnitMl (mL por unidade; obrigatório para líquidos), substanceId (necessário para converter mg↔mEq), dropsPerMl (gotas por mL, só se informado pelo usuário). Atalho para soluções em % (p/v): percent (ex.: 20), volumeMl (mL da ampola/bolsa), form, name, substanceId. Nunca invente dados do produto.',
+    'Apresentação/item disponível. Forma explícita: name, form, amountPerUnit (quantidade por unidade, ex.: 500), amountUnit, volumePerUnitMl (mL por unidade; obrigatório para líquidos), substanceId (necessário para converter mg↔mEq), solute (nome do soluto em texto, ex.: "noradrenalina", "glicose", quando não há substanceId), dropsPerMl (gotas por mL, só se informado pelo usuário). Atalho para soluções em % (p/v): percent (ex.: 20), volumeMl (mL da ampola/bolsa), form, name, substanceId ou solute. A concentração é sempre de UM soluto: diluente cujo soluto é outra substância (ex.: SG 5% numa diluição de noradrenalina, SF 0,9% numa diluição de KCl) vai como amountPerUnit 0 (com amountUnit e volumePerUnitMl), ou com o próprio substanceId/solute, que o deixa fora da conta. Nunca invente dados do produto.',
   properties: {
     name: { type: 'string' },
     form: { type: 'string', enum: [...FORMS] },
@@ -128,6 +131,7 @@ const PRESENTATION_SCHEMA = {
     amountUnit: { type: 'string', enum: [...AMOUNT_UNITS] },
     volumePerUnitMl: NUM,
     substanceId: { type: 'string', enum: SUBSTANCE_IDS },
+    solute: { type: 'string', description: 'Soluto em texto (ex.: noradrenalina, glicose); identifica a substância quando não há substanceId' },
     dropsPerMl: NUM,
     percent: NUM,
     volumeMl: NUM,
@@ -196,11 +200,13 @@ export const TOOLS: { name: string; description: string; input_schema: object }[
   },
   {
     name: 'misturar',
-    description: 'Calcula volume total e concentração final ao misturar componentes (cada um com apresentação e volume em mL).',
+    description: 'Calcula volume total e concentração final de UM soluto ao misturar componentes (cada um com apresentação e volume em mL). Diluente de outra substância (ex.: SG 5% com noradrenalina) vai como amountPerUnit 0. Se mais de um componente tiver soluto, informe a substância desejada (substanceId ou solute) e o substanceId/solute de cada componente; os de outra substância entram só com o volume. Soma de substâncias diferentes dá erro.',
     input_schema: {
       type: 'object',
       properties: {
         unit: enumProp(AMOUNT_UNITS, 'Unidade em que a concentração final será dada'),
+        substanceId: { type: 'string', enum: SUBSTANCE_IDS, description: 'Substância cuja concentração final se quer (alternativa a solute)' },
+        solute: { type: 'string', description: 'Soluto cuja concentração final se quer, em texto (ex.: noradrenalina), quando não há substanceId' },
         components: {
           type: 'array',
           items: { type: 'object', properties: { presentation: PRESENTATION_SCHEMA, volumeMl: NUM }, required: ['presentation', 'volumeMl'] },
@@ -211,7 +217,7 @@ export const TOOLS: { name: string; description: string; input_schema: object }[
   },
   {
     name: 'montar_solucao',
-    description: 'Calcula quanto aditivo colocar em uma bolsa de diluente para chegar à concentração desejada. Informe a concentração desejada por targetPercent (% p/v) ou por targetConcentration + targetUnit. Dá erro se a solução for impossível (ex.: 3% a partir de NaCl 0,9% com aditivo 0,9%).',
+    description: 'Calcula quanto aditivo colocar em uma bolsa de diluente para chegar à concentração desejada da substância do aditivo. Informe a concentração desejada por targetPercent (% p/v) ou por targetConcentration + targetUnit. O soluto do diluente só conta se for a mesma substância do aditivo (substanceId/solute iguais); diluente de outra substância (ex.: SF 0,9% numa solução de KCl) entra só com o volume, ou informe-o como amountPerUnit 0. Dá erro se a solução for impossível (ex.: 3% a partir de NaCl 0,9% com aditivo 0,9%).',
     input_schema: {
       type: 'object',
       properties: {
@@ -316,7 +322,11 @@ const IMPLS: Record<string, Impl> = {
       const volumeMl = num(co, 'volumeMl', { required: true }) as number
       return { presentation: parsePresentation(co.presentation, `components[${i}].presentation`, true), volumeMl }
     })
-    return { result: mix(components, unit) }
+    const sub = oneOf(o, 'substanceId', SUBSTANCE_IDS)
+    const solute = str(o, 'solute')
+    if (sub !== undefined && solute !== undefined) throw new ValidationError('Informe substanceId OU solute (a substância desejada), não os dois')
+    const { warnings, ...result } = mix(components, unit, sub ?? solute)
+    return { result, warnings }
   },
   montar_solucao(o) {
     let concentrationPerMl: number
@@ -334,8 +344,8 @@ const IMPLS: Record<string, Impl> = {
     const bagVolumeMl = nreq(o, 'bagVolumeMl')
     const additive = parsePresentation(o.additive, 'additive')
     if (additive.volumePerUnitMl === undefined) throw new ValidationError('Dado ausente: "additive.volumePerUnitMl" é obrigatório', 'additive.volumePerUnitMl')
-    const r = buildSolution({ concentrationPerMl, unit }, { presentation: diluent, bagVolumeMl }, additive)
-    return { result: r, warnings: sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) }) }
+    const { warnings, ...r } = buildSolution({ concentrationPerMl, unit }, { presentation: diluent, bagVolumeMl }, additive)
+    return { result: r, warnings: [...warnings, ...sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) })] }
   },
   converter_mg_meq(o) {
     const value = nreq(o, 'value')
@@ -358,7 +368,7 @@ export function runTool(name: string, input: unknown): ToolResult {
   } catch (e) {
     if (e instanceof ValidationError) return e.missing ? { ok: false, error: e.message, missing: e.missing } : { ok: false, error: e.message }
     if (e instanceof MissingDataError) return { ok: false, error: e.message, missing: e.field }
-    if (e instanceof ConcentrationError || e instanceof ImpossibleDilutionError || e instanceof InvalidInputError) {
+    if (e instanceof ConcentrationError || e instanceof ImpossibleDilutionError || e instanceof SoluteError || e instanceof InvalidInputError) {
       return { ok: false, error: e.message }
     }
     return { ok: false, error: `Erro inesperado: ${e instanceof Error ? e.message : String(e)}` }
