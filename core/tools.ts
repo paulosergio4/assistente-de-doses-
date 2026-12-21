@@ -1,0 +1,354 @@
+import { sanityWarnings } from './checks.ts'
+import { fmtNum as fmt } from './format.ts'
+import { SUBSTANCES } from './substances.ts'
+import { convertAmount, fromPercent, ConcentrationError, type Form, type Presentation } from './presentation.ts'
+import { computeDose, InvalidInputError, MissingDataError } from './dose.ts'
+import { amountToAdminister } from './administer.ts'
+import { continuousToMlH, defaultDropSet, dropsPerMin, maintenanceHollidaySegar, rateMlH } from './infusion.ts'
+import { buildSolution, ImpossibleDilutionError, mix, type Component } from './dilution.ts'
+import type { AmountUnit, MassUnit } from './units.ts'
+
+// ---- listas de valores permitidos: fonte única para schema e validação ----
+const MASS_UNITS = ['mcg', 'mg', 'g'] as const
+const AMOUNT_UNITS = ['mcg', 'mg', 'g', 'mEq', 'mmol', 'UI'] as const
+const BASES = ['fixa', 'por_kg', 'por_m2'] as const
+const CONT_BASES = ['fixa', 'por_kg'] as const
+const PERIODS = ['por_dose', 'por_dia'] as const
+const FORMS = ['ampola', 'frasco', 'bolsa', 'comprimido', 'capsula', 'solucao_oral', 'gotas'] as const
+const PER = ['min', 'h'] as const
+const DROP_SETS = ['macro', 'micro'] as const
+const SUBSTANCE_IDS = Object.keys(SUBSTANCES)
+
+// ---- validação ----
+class ValidationError extends Error {
+  missing?: string
+  constructor(message: string, missing?: string) {
+    super(message)
+    this.missing = missing
+  }
+}
+type Obj = Record<string, unknown>
+
+function asObj(v: unknown, field: string): Obj {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ValidationError(`"${field}" deve ser um objeto`)
+  return v as Obj
+}
+const has = (o: Obj, k: string) => Object.hasOwn(o, k) && o[k] !== undefined && o[k] !== null
+
+function num(o: Obj, k: string, opts: { required?: boolean; positive?: boolean } = {}): number | undefined {
+  const { required = false, positive = true } = opts
+  if (!has(o, k)) {
+    if (required) throw new ValidationError(`Dado ausente: "${k}" é obrigatório`, k)
+    return undefined
+  }
+  const v = o[k]
+  if (typeof v !== 'number' || !Number.isFinite(v) || (positive && v <= 0)) {
+    throw new ValidationError(`"${k}" deve ser um número ${positive ? 'maior que zero' : 'finito'}`)
+  }
+  return v
+}
+function nreq(o: Obj, k: string, positive = true): number {
+  return num(o, k, { required: true, positive }) as number
+}
+function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required: true): T
+function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required?: false): T | undefined
+function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required = false): T | undefined {
+  if (!has(o, k)) {
+    if (required) throw new ValidationError(`Dado ausente: "${k}" é obrigatório`, k)
+    return undefined
+  }
+  const v = o[k]
+  if (typeof v !== 'string' || !list.includes(v as T)) {
+    throw new ValidationError(`"${k}" deve ser um de: ${list.join(', ')}`)
+  }
+  return v as T
+}
+function str(o: Obj, k: string, required = false): string | undefined {
+  if (!has(o, k)) {
+    if (required) throw new ValidationError(`Dado ausente: "${k}" é obrigatório`, k)
+    return undefined
+  }
+  if (typeof o[k] !== 'string' || (o[k] as string).trim() === '') throw new ValidationError(`"${k}" deve ser um texto não vazio`)
+  return o[k] as string
+}
+
+function parsePresentation(v: unknown, field: string, allowZeroAmount = false): Presentation {
+  const o = asObj(v, field)
+  const sub = str(o, 'substanceId')
+  if (sub !== undefined && !Object.hasOwn(SUBSTANCES, sub)) {
+    throw new ValidationError(`"${field}.substanceId" deve ser um de: ${SUBSTANCE_IDS.join(', ')}`)
+  }
+  const wrap = <T>(fn: () => T): T => {
+    try { return fn() } catch (e) {
+      if (e instanceof ValidationError) {
+        throw new ValidationError(e.message.replace(/^(Dado ausente: )?"/, `$1"${field}.`), e.missing ? `${field}.${e.missing}` : undefined)
+      }
+      throw e
+    }
+  }
+  return wrap(() => {
+    if (has(o, 'percent')) {
+      return fromPercent(nreq(o, 'percent'), nreq(o, 'volumeMl'), oneOf(o, 'form', FORMS, true) as Form, str(o, 'name', true) as string, sub)
+    }
+    const p: Presentation = {
+      name: str(o, 'name', true) as string,
+      form: oneOf(o, 'form', FORMS, true) as Form,
+      amountPerUnit: nreq(o, 'amountPerUnit', !allowZeroAmount),
+      amountUnit: oneOf(o, 'amountUnit', AMOUNT_UNITS, true) as AmountUnit,
+    }
+    const vol = num(o, 'volumePerUnitMl'); if (vol !== undefined) p.volumePerUnitMl = vol
+    if (sub !== undefined) p.substanceId = sub
+    const dpm = num(o, 'dropsPerMl'); if (dpm !== undefined) p.dropsPerMl = dpm
+    return p
+  })
+}
+
+// ---- esquemas ----
+const NUM = { type: 'number' }
+const PRESENTATION_SCHEMA = {
+  type: 'object',
+  description:
+    'Apresentação/item disponível. Forma explícita: name, form, amountPerUnit (quantidade por unidade, ex.: 500), amountUnit, volumePerUnitMl (mL por unidade; obrigatório para líquidos), substanceId (necessário para converter mg↔mEq), dropsPerMl (gotas por mL, só se informado pelo usuário). Atalho para soluções em % (p/v): percent (ex.: 20), volumeMl (mL da ampola/bolsa), form, name, substanceId. Nunca invente dados do produto.',
+  properties: {
+    name: { type: 'string' },
+    form: { type: 'string', enum: [...FORMS] },
+    amountPerUnit: NUM,
+    amountUnit: { type: 'string', enum: [...AMOUNT_UNITS] },
+    volumePerUnitMl: NUM,
+    substanceId: { type: 'string', enum: SUBSTANCE_IDS },
+    dropsPerMl: NUM,
+    percent: NUM,
+    volumeMl: NUM,
+  },
+  required: ['name', 'form'],
+}
+const enumProp = (list: readonly string[], description?: string) => ({ type: 'string', enum: [...list], ...(description ? { description } : {}) })
+
+export const TOOLS: { name: string; description: string; input_schema: object }[] = [
+  {
+    name: 'calcular_dose',
+    description: 'Calcula a dose (por dose e por dia) a partir da dose informada pelo usuário: fixa, por kg ou por m². Dose "por dia" é dividida pelo número de doses (exige intervalHours). Não sugere dose. Peso é obrigatório para dose por kg; peso e altura para por m².',
+    input_schema: {
+      type: 'object',
+      properties: {
+        value: { ...NUM, description: 'Valor da dose informada (ex.: 15)' },
+        unit: enumProp(AMOUNT_UNITS),
+        basis: enumProp(BASES, 'fixa, por_kg ou por_m2'),
+        period: enumProp(PERIODS, 'por_dose ou por_dia'),
+        weightKg: NUM, heightCm: NUM,
+        intervalHours: { ...NUM, description: 'Intervalo entre doses em horas (ex.: 12 para 12/12h)' },
+        maxPerDose: { ...NUM, description: 'Teto por dose informado pelo usuário' },
+      },
+      required: ['value', 'unit', 'basis', 'period'],
+    },
+  },
+  {
+    name: 'quanto_administrar',
+    description: 'Converte uma quantidade (ex.: 900 mg) em mL, unidades (ampolas, frascos, comprimidos) e gotas, para a apresentação informada.',
+    input_schema: {
+      type: 'object',
+      properties: { amount: NUM, unit: enumProp(AMOUNT_UNITS), presentation: PRESENTATION_SCHEMA },
+      required: ['amount', 'unit', 'presentation'],
+    },
+  },
+  {
+    name: 'velocidade_infusao',
+    description: 'Velocidade em mL/h: informe volumeMl e hours (tempo total); ou informe só maintenanceWeightKg para a manutenção hídrica pela regra de Holliday-Segar (mL/dia e mL/h).',
+    input_schema: {
+      type: 'object',
+      properties: { volumeMl: NUM, hours: NUM, maintenanceWeightKg: NUM },
+    },
+  },
+  {
+    name: 'dose_continua',
+    description: 'Converte dose contínua (ex.: 0,1 mcg/kg/min) em mL/h dada a concentração da solução (mesma unidade de massa ou convertida). Passe o número com ponto decimal e a unidade exata (mcg vs mg).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        dose: NUM, unit: enumProp(MASS_UNITS), per: enumProp(PER, 'min ou h'),
+        basis: enumProp(CONT_BASES, 'fixa ou por_kg'),
+        concentration: { ...NUM, description: 'Concentração da solução por mL' },
+        concUnit: enumProp(MASS_UNITS), weightKg: NUM,
+      },
+      required: ['dose', 'unit', 'per', 'basis', 'concentration', 'concUnit'],
+    },
+  },
+  {
+    name: 'gotas_por_minuto',
+    description: 'Converte mL/h em gotas/min. Macrogotas = 20 gotas/mL; microgotas = 60 microgotas/mL. Informe set (macro|micro) ou ageYears (menor de 16 anos usa micro por padrão).',
+    input_schema: {
+      type: 'object',
+      properties: { mlH: NUM, set: enumProp(DROP_SETS), ageYears: { type: 'number', description: 'Idade em anos, para escolher o equipo padrão' } },
+      required: ['mlH'],
+    },
+  },
+  {
+    name: 'misturar',
+    description: 'Calcula volume total e concentração final ao misturar componentes (cada um com apresentação e volume em mL).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        unit: enumProp(AMOUNT_UNITS, 'Unidade em que a concentração final será dada'),
+        components: {
+          type: 'array',
+          items: { type: 'object', properties: { presentation: PRESENTATION_SCHEMA, volumeMl: NUM }, required: ['presentation', 'volumeMl'] },
+        },
+      },
+      required: ['unit', 'components'],
+    },
+  },
+  {
+    name: 'montar_solucao',
+    description: 'Calcula quanto aditivo colocar em uma bolsa de diluente para chegar à concentração desejada. Informe a concentração desejada por targetPercent (% p/v) ou por targetConcentration + targetUnit. Dá erro se a solução for impossível (ex.: 3% a partir de NaCl 0,9% com aditivo 0,9%).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        targetPercent: { ...NUM, description: 'Concentração desejada em % p/v (ex.: 3)' },
+        targetConcentration: { ...NUM, description: 'Concentração desejada por mL (alternativa a targetPercent)' },
+        targetUnit: enumProp(AMOUNT_UNITS, 'Unidade de targetConcentration'),
+        diluent: PRESENTATION_SCHEMA,
+        bagVolumeMl: { ...NUM, description: 'Volume da bolsa de diluente em mL' },
+        additive: PRESENTATION_SCHEMA,
+      },
+      required: ['diluent', 'bagVolumeMl', 'additive'],
+    },
+  },
+  {
+    name: 'converter_mg_meq',
+    description: 'Converte entre unidades de massa (mcg, mg, g) e mEq para uma substância (substanceId); mg↔mEq exige a substância.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        value: NUM, from: enumProp(AMOUNT_UNITS), to: enumProp(AMOUNT_UNITS),
+        substanceId: { type: 'string', enum: SUBSTANCE_IDS },
+      },
+      required: ['value', 'from', 'to'],
+    },
+  },
+]
+
+// ---- implementações ----
+export type ToolResult =
+  | { ok: true; result: unknown; warnings: string[] }
+  | { ok: false; error: string; missing?: string }
+
+type Impl = (o: Obj) => { result: unknown; warnings?: string[] }
+
+const BY_VOLUME_FORMS: readonly string[] = ['gotas', 'solucao_oral']
+
+const IMPLS: Record<string, Impl> = {
+  calcular_dose(o) {
+    const r = computeDose({
+      value: nreq(o, 'value'),
+      unit: oneOf(o, 'unit', AMOUNT_UNITS, true),
+      basis: oneOf(o, 'basis', BASES, true),
+      period: oneOf(o, 'period', PERIODS, true),
+      weightKg: num(o, 'weightKg'),
+      heightCm: num(o, 'heightCm'),
+      intervalHours: num(o, 'intervalHours'),
+      maxPerDose: num(o, 'maxPerDose'),
+    })
+    return { result: r }
+  },
+  quanto_administrar(o) {
+    const amount = nreq(o, 'amount')
+    const unit = oneOf(o, 'unit', AMOUNT_UNITS, true)
+    if (!has(o, 'presentation')) throw new ValidationError('Dado ausente: "presentation" é obrigatório', 'presentation')
+    const p = parsePresentation(o.presentation, 'presentation')
+    const r = amountToAdminister(amount, unit, p)
+    const byVolume = BY_VOLUME_FORMS.includes(p.form)
+    const { units: _u, unitsRounded: _ur, ...rest } = r
+    const result = byVolume ? rest : r
+    return { result, warnings: [...r.warnings, ...sanityWarnings({ volumeMl: r.volumeMl, unitsRounded: byVolume ? undefined : r.unitsRounded })] }
+  },
+  velocidade_infusao(o) {
+    const w = num(o, 'maintenanceWeightKg')
+    if (w !== undefined) {
+      if (has(o, 'volumeMl') || has(o, 'hours')) throw new ValidationError('Informe maintenanceWeightKg OU volumeMl e hours, não os dois')
+      const r = maintenanceHollidaySegar(w)
+      return { result: r, warnings: sanityWarnings({ mlH: r.mlH }) }
+    }
+    const volumeMl = nreq(o, 'volumeMl')
+    const hours = nreq(o, 'hours')
+    const mlH = rateMlH(volumeMl, hours)
+    const steps = [`${fmt(volumeMl)} mL ÷ ${fmt(hours)} h = ${fmt(mlH)} mL/h`]
+    return { result: { mlH, steps }, warnings: sanityWarnings({ mlH }) }
+  },
+  dose_continua(o) {
+    const r = continuousToMlH(
+      nreq(o, 'dose'), oneOf(o, 'unit', MASS_UNITS, true), oneOf(o, 'per', PER, true),
+      oneOf(o, 'basis', CONT_BASES, true), nreq(o, 'concentration'), oneOf(o, 'concUnit', MASS_UNITS, true),
+      num(o, 'weightKg'),
+    )
+    return { result: r, warnings: sanityWarnings({ mlH: r.mlH }) }
+  },
+  gotas_por_minuto(o) {
+    const mlH = nreq(o, 'mlH')
+    let set = oneOf(o, 'set', DROP_SETS)
+    const steps: string[] = []
+    if (set === undefined) {
+      const age = num(o, 'ageYears', { positive: false })
+      if (age === undefined) throw new ValidationError('Dado ausente: informe "set" (macro|micro) ou "ageYears"', 'set')
+      set = defaultDropSet(age)
+      steps.push(`Equipo padrão para ${fmt(age)} ano(s): ${set === 'micro' ? 'microgotas' : 'macrogotas'}`)
+    }
+    const d = dropsPerMin(mlH, set)
+    steps.push(set === 'macro' ? `${fmt(mlH)} mL/h × 20 gotas/mL ÷ 60 = ${fmt(d)} gotas/min` : `${fmt(mlH)} mL/h = ${fmt(d)} microgotas/min`)
+    return { result: { dropsPerMin: d, set, steps }, warnings: sanityWarnings({ mlH }) }
+  },
+  misturar(o) {
+    const unit = oneOf(o, 'unit', AMOUNT_UNITS, true)
+    if (!Array.isArray(o.components) || o.components.length === 0) throw new ValidationError('"components" deve ser uma lista não vazia', has(o, 'components') ? undefined : 'components')
+    const components: Component[] = o.components.map((c, i) => {
+      const co = asObj(c, `components[${i}]`)
+      const volumeMl = num(co, 'volumeMl', { required: true }) as number
+      return { presentation: parsePresentation(co.presentation, `components[${i}].presentation`, true), volumeMl }
+    })
+    return { result: mix(components, unit) }
+  },
+  montar_solucao(o) {
+    let concentrationPerMl: number
+    let unit: AmountUnit
+    const pct = num(o, 'targetPercent')
+    if (pct !== undefined) {
+      if (has(o, 'targetConcentration') || has(o, 'targetUnit')) throw new ValidationError('Informe targetPercent OU targetConcentration + targetUnit, não os dois')
+      concentrationPerMl = pct * 10 // 1% = 10 mg/mL
+      unit = 'mg'
+    } else {
+      concentrationPerMl = nreq(o, 'targetConcentration')
+      unit = oneOf(o, 'targetUnit', AMOUNT_UNITS, true)
+    }
+    const diluent = parsePresentation(o.diluent, 'diluent', true)
+    const bagVolumeMl = nreq(o, 'bagVolumeMl')
+    const additive = parsePresentation(o.additive, 'additive')
+    if (additive.volumePerUnitMl === undefined) throw new ValidationError('Dado ausente: "additive.volumePerUnitMl" é obrigatório', 'additive.volumePerUnitMl')
+    const r = buildSolution({ concentrationPerMl, unit }, { presentation: diluent, bagVolumeMl }, additive)
+    return { result: r, warnings: sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) }) }
+  },
+  converter_mg_meq(o) {
+    const value = nreq(o, 'value', false)
+    const from = oneOf(o, 'from', AMOUNT_UNITS, true)
+    const to = oneOf(o, 'to', AMOUNT_UNITS, true)
+    const sub = oneOf(o, 'substanceId', SUBSTANCE_IDS)
+    const out = convertAmount(value, from, to, sub)
+    const steps = [`${fmt(value)} ${from} = ${fmt(out)} ${to}${sub ? ` (${SUBSTANCES[sub].name})` : ''}`]
+    return { result: { value: out, unit: to, steps } }
+  },
+}
+
+
+export function runTool(name: string, input: unknown): ToolResult {
+  try {
+    if (!Object.hasOwn(IMPLS, name)) return { ok: false, error: `Ferramenta desconhecida: "${name}"` }
+    const o = input === undefined || input === null ? {} : asObj(input, 'input')
+    const { result, warnings } = IMPLS[name](o)
+    return { ok: true, result, warnings: warnings ?? [] }
+  } catch (e) {
+    if (e instanceof ValidationError) return e.missing ? { ok: false, error: e.message, missing: e.missing } : { ok: false, error: e.message }
+    if (e instanceof MissingDataError) return { ok: false, error: e.message, missing: e.field }
+    if (e instanceof ConcentrationError || e instanceof ImpossibleDilutionError || e instanceof InvalidInputError) {
+      return { ok: false, error: e.message }
+    }
+    return { ok: false, error: `Erro inesperado: ${e instanceof Error ? e.message : String(e)}` }
+  }
+}

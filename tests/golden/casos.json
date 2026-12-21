@@ -1,0 +1,76 @@
+[
+  {
+    "id": "ceftriaxona-900mg",
+    "descricao": "Ceftriaxona 1 g/10 mL: 900 mg = 9 mL",
+    "tool": "quanto_administrar",
+    "input": { "amount": 900, "unit": "mg", "presentation": { "name": "Ceftriaxona 1 g", "form": "frasco", "amountPerUnit": 1, "amountUnit": "g", "volumePerUnitMl": 10 } },
+    "esperado": { "campo": "volumeMl", "valor": 9, "tolerancia": 5 },
+    "conferidoPor": null
+  },
+  {
+    "id": "dipirona-gotas-180mg",
+    "descricao": "Dipirona 500 mg/mL, 20 gotas/mL: 180 mg = 0,36 mL",
+    "tool": "quanto_administrar",
+    "input": { "amount": 180, "unit": "mg", "presentation": { "name": "Dipirona gotas", "form": "gotas", "amountPerUnit": 500, "amountUnit": "mg", "volumePerUnitMl": 1, "dropsPerMl": 20 } },
+    "esperado": { "campo": "volumeMl", "valor": 0.36, "tolerancia": 5 },
+    "conferidoPor": null
+  },
+  {
+    "id": "dipirona-gotas-180mg-gotas",
+    "descricao": "Dipirona 500 mg/mL, 20 gotas/mL: 180 mg = 7,2 gotas",
+    "tool": "quanto_administrar",
+    "input": { "amount": 180, "unit": "mg", "presentation": { "name": "Dipirona gotas", "form": "gotas", "amountPerUnit": 500, "amountUnit": "mg", "volumePerUnitMl": 1, "dropsPerMl": 20 } },
+    "esperado": { "campo": "drops", "valor": 7.2, "tolerancia": 5 },
+    "conferidoPor": null
+  },
+  {
+    "id": "noradrenalina-6-5625-mlh",
+    "descricao": "Noradrenalina 0,1 mcg/kg/min, 70 kg, 64 mcg/mL = 6,5625 mL/h",
+    "tool": "dose_continua",
+    "input": { "dose": 0.1, "unit": "mcg", "per": "min", "basis": "por_kg", "concentration": 64, "concUnit": "mcg", "weightKg": 70 },
+    "esperado": { "campo": "mlH", "valor": 6.5625, "tolerancia": 4 },
+    "conferidoPor": null
+  },
+  {
+    "id": "nacl3-com-nacl20",
+    "descricao": "NaCl 3% em SF 0,9% 500 mL com NaCl 20% = 61,76 mL",
+    "tool": "montar_solucao",
+    "input": {
+      "targetPercent": 3,
+      "diluent": { "percent": 0.9, "volumeMl": 500, "form": "bolsa", "name": "SF 0,9%", "substanceId": "nacl" },
+      "bagVolumeMl": 500,
+      "additive": { "percent": 20, "volumeMl": 10, "form": "ampola", "name": "NaCl 20%", "substanceId": "nacl" }
+    },
+    "esperado": { "campo": "additiveVolumeMl", "valor": 61.76, "tolerancia": 2 },
+    "conferidoPor": null
+  },
+  {
+    "id": "nacl3-com-nacl10",
+    "descricao": "NaCl 3% em SF 0,9% 500 mL com NaCl 10% = 150 mL",
+    "tool": "montar_solucao",
+    "input": {
+      "targetPercent": 3,
+      "diluent": { "percent": 0.9, "volumeMl": 500, "form": "bolsa", "name": "SF 0,9%", "substanceId": "nacl" },
+      "bagVolumeMl": 500,
+      "additive": { "percent": 10, "volumeMl": 10, "form": "ampola", "name": "NaCl 10%", "substanceId": "nacl" }
+    },
+    "esperado": { "campo": "additiveVolumeMl", "valor": 150, "tolerancia": 2 },
+    "conferidoPor": null
+  },
+  {
+    "id": "holliday-segar-25kg",
+    "descricao": "Manutenção Holliday-Segar 25 kg = 1600 mL/dia",
+    "tool": "velocidade_infusao",
+    "input": { "maintenanceWeightKg": 25 },
+    "esperado": { "campo": "mlDay", "valor": 1600, "tolerancia": 5 },
+    "conferidoPor": null
+  },
+  {
+    "id": "dose-por-dia-dividida",
+    "descricao": "100 mg/kg/dia, 10 kg, de 12/12 h = 500 mg por dose (não 1000)",
+    "tool": "calcular_dose",
+    "input": { "value": 100, "unit": "mg", "basis": "por_kg", "period": "por_dia", "weightKg": 10, "intervalHours": 12 },
+    "esperado": { "campo": "perDose", "valor": 500, "tolerancia": 5 },
+    "conferidoPor": null
+  }
+]

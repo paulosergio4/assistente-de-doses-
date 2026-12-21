@@ -2,6 +2,7 @@ import type { AmountUnit } from './units.ts'
 import { concentrationPerMl, type Presentation } from './presentation.ts'
 import { InvalidInputError } from './dose.ts'
 import { fmtNum as fmt } from './format.ts'
+import { formLabel } from './labels.ts'
 
 export type Component = { presentation: Presentation; volumeMl: number }
 
@@ -69,11 +70,10 @@ export function buildSolution(
   const x = (B * (ct - cd)) / (ca - ct)
   const additiveUnits = x / (additive.volumePerUnitMl as number)
   const finalVolumeMl = B + x
-  const plural = additive.form.endsWith('s') ? additive.form : `${additive.form}s`
   const steps = [
     `x = B × (c_t − c_d) ÷ (c_a − c_t) = ${fmt(B)} × (${fmt(ct)} − ${fmt(cd)}) ÷ (${fmt(ca)} − ${fmt(ct)}) (${unit}/mL)`,
     `= ${fmt(x)} mL de ${additive.name}`,
-    `(${fmt(additiveUnits)} ${plural})`,
+    `(${fmt(additiveUnits)} ${formLabel(additive.form, additiveUnits)})`,
     `Volume final: ${fmt(B)} + ${fmt(x)} = ${fmt(finalVolumeMl)} mL`,
   ]
   return { additiveVolumeMl: x, additiveUnits, finalVolumeMl, steps }

@@ -36,9 +36,8 @@ export function fromPercent(
 
 function substanceOf(substanceId: string | undefined, label: string): Substance {
   if (!substanceId) throw new ConcentrationError(`"${label}": sem substância informada; não dá para converter entre massa e mEq`)
-  const s = SUBSTANCES[substanceId]
-  if (!s) throw new ConcentrationError(`"${label}": substância desconhecida "${substanceId}"`)
-  return s
+  if (!Object.hasOwn(SUBSTANCES, substanceId)) throw new ConcentrationError(`"${label}": substância desconhecida "${substanceId}"`)
+  return SUBSTANCES[substanceId]
 }
 
 /** Converte uma quantidade entre unidades (massa↔massa, massa↔mEq com a substância). */

@@ -66,6 +66,14 @@ describe('amountToAdminister', () => {
     const r = amountToAdminister(100, 'mEq', fromPercent(20, 10, 'ampola', 'NaCl 20%', 'nacl'))
     expect(r.units).toBeCloseTo(2.922, 3); expect(r.unitsRounded).toBe(3)
     expect(r.volumeMl).toBe(29.2)
+    const t = r.steps.join('\n')
+    expect(t).toContain('mg/ampola = 2,92 ampolas'); expect(t).toContain('Abrir 3 ampolas')
+  })
+  test('rótulos: singular com 1 e sem "solucao_orals"', () => {
+    const f = amountToAdminister(900, 'mg', { name: 'C', form: 'frasco', amountPerUnit: 1, amountUnit: 'g', volumePerUnitMl: 10 })
+    expect(f.steps.join('\n')).toContain('Abrir 1 frasco;')
+    const o = amountToAdminister(50, 'mg', { name: 'X', form: 'solucao_oral', amountPerUnit: 100, amountUnit: 'mg', volumePerUnitMl: 1 })
+    expect(o.steps.join('\n')).not.toContain('orals')
   })
   test('volume < 0,1 mL gera aviso de diluir e não vira zero', () => {
     const p = { name: 'X', form: 'ampola', amountPerUnit: 1000, amountUnit: 'mg', volumePerUnitMl: 1 } as const

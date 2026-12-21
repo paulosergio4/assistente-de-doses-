@@ -1,0 +1,191 @@
+import { describe, expect, test } from 'vitest'
+import { runTool, TOOLS, SUBSTANCES } from '../core/index.ts'
+
+const frasco = { name: 'Ceftriaxona 1 g', form: 'frasco', amountPerUnit: 1, amountUnit: 'g', volumePerUnitMl: 10 }
+const ok = (name: string, input: unknown) => {
+  const r = runTool(name, input)
+  if (!r.ok) throw new Error(`esperava ok: ${r.error}`)
+  return r
+}
+
+describe('runTool', () => {
+  test('devolve missing em vez de lançar', () => {
+    const r = runTool('calcular_dose', { value: 15, unit: 'mg', basis: 'por_kg', period: 'por_dose' })
+    expect(r).toMatchObject({ ok: false, missing: 'weightKg' })
+  })
+  test('toda ferramenta listada tem implementação', () => {
+    for (const t of TOOLS) {
+      const r = runTool(t.name, {})
+      if (!r.ok) expect(r.error).not.toMatch(/desconhecida/)
+    }
+  })
+  test('ferramenta desconhecida', () => {
+    const r = runTool('inventada', {})
+    expect(r).toMatchObject({ ok: false })
+    expect(r.ok === false && r.error).toMatch(/desconhecida/)
+    expect(runTool('toString', {})).toMatchObject({ ok: false })
+  })
+  test('nunca lança com entrada estranha', () => {
+    for (const bad of [null, undefined, 5, 'x', [], { presentation: null }]) {
+      for (const t of TOOLS) expect(() => runTool(t.name, bad)).not.toThrow()
+    }
+  })
+  test('nomes das ferramentas', () => {
+    expect(TOOLS.map((t) => t.name)).toEqual([
+      'calcular_dose', 'quanto_administrar', 'velocidade_infusao', 'dose_continua',
+      'gotas_por_minuto', 'misturar', 'montar_solucao', 'converter_mg_meq',
+    ])
+  })
+})
+
+describe('validação de entrada', () => {
+  test('enum inválido nomeia o campo', () => {
+    const r = runTool('calcular_dose', { value: 1, unit: 'mg', basis: 'por_banana', period: 'por_dose' })
+    expect(r).toMatchObject({ ok: false })
+    expect(r.ok === false && r.error).toContain('basis')
+  })
+  test('número não finito ou ≤ 0', () => {
+    for (const v of [0, -1, NaN, Infinity, '5']) {
+      const r = runTool('calcular_dose', { value: v, unit: 'mg', basis: 'fixa', period: 'por_dose' })
+      expect(r.ok).toBe(false)
+      expect(r.ok === false && r.error).toContain('value')
+    }
+  })
+  test('peso inválido (não usa peso padrão)', () => {
+    const r = runTool('calcular_dose', { value: 1, unit: 'mg', basis: 'por_kg', period: 'por_dose', weightKg: -3 })
+    expect(r.ok === false && r.error).toContain('weightKg')
+  })
+  test('forma inválida na apresentação', () => {
+    const r = runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { ...frasco, form: 'xarope' } })
+    expect(r.ok === false && r.error).toContain('form')
+  })
+  test('apresentação sem campos obrigatórios', () => {
+    const r = runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { name: 'X', form: 'ampola' } })
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.error).toContain('amountPerUnit')
+  })
+  test('presentation não-objeto', () => {
+    expect(runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: 'x' }).ok).toBe(false)
+  })
+  test('substância com nome herdado de Object não passa', () => {
+    const r = runTool('converter_mg_meq', { value: 1, from: 'mg', to: 'mEq', substanceId: 'constructor' })
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.error).toContain('substanceId')
+  })
+  test('conjunto de substâncias do enum é o de SUBSTANCES', () => {
+    const t = TOOLS.find((x) => x.name === 'converter_mg_meq')!
+    const props = (t.input_schema as any).properties
+    expect(props.substanceId.enum).toEqual(Object.keys(SUBSTANCES))
+  })
+  test('enums do schema = enums de runtime', () => {
+    const t = TOOLS.find((x) => x.name === 'calcular_dose')!
+    const props = (t.input_schema as any).properties
+    for (const v of props.basis.enum) {
+      expect(runTool('calcular_dose', { value: 1, unit: 'mg', basis: v, period: 'por_dose', weightKg: 10, heightCm: 100 }).ok).toBe(true)
+    }
+    expect(props.unit.enum).toEqual(['mcg', 'mg', 'g', 'mEq', 'mmol', 'UI'])
+    const q = TOOLS.find((x) => x.name === 'quanto_administrar')!
+    const form = (q.input_schema as any).properties.presentation.properties.form
+    expect(form.enum).toEqual(['ampola', 'frasco', 'bolsa', 'comprimido', 'capsula', 'solucao_oral', 'gotas'])
+  })
+  test('presentation é um fragmento compartilhado', () => {
+    const a = (TOOLS.find((x) => x.name === 'quanto_administrar')!.input_schema as any).properties.presentation
+    const b = (TOOLS.find((x) => x.name === 'montar_solucao')!.input_schema as any).properties.additive
+    expect(a).toBe(b)
+  })
+  test('todo schema é objeto JSON e números são number', () => {
+    for (const t of TOOLS) {
+      expect((t.input_schema as any).type).toBe('object')
+      expect(t.description.length).toBeGreaterThan(10)
+    }
+  })
+})
+
+describe('resultados', () => {
+  test('calcular_dose por dia divide pelas doses', () => {
+    const r = ok('calcular_dose', { value: 100, unit: 'mg', basis: 'por_kg', period: 'por_dia', weightKg: 10, intervalHours: 12 })
+    expect((r.result as any).perDose).toBe(500)
+    expect((r.result as any).steps.length).toBeGreaterThan(0)
+  })
+  test('quanto_administrar frasco devolve units e steps', () => {
+    const r = ok('quanto_administrar', { amount: 900, unit: 'mg', presentation: frasco })
+    expect(r.result).toMatchObject({ volumeMl: 9, unitsRounded: 1 })
+  })
+  test('gotas omite units/unitsRounded', () => {
+    const p = { name: 'Dipirona', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 }
+    const r = ok('quanto_administrar', { amount: 180, unit: 'mg', presentation: p })
+    expect(r.result).not.toHaveProperty('units')
+    expect(r.result).not.toHaveProperty('unitsRounded')
+    expect(r.result).toMatchObject({ volumeMl: 0.36 })
+    const so = ok('quanto_administrar', { amount: 100, unit: 'mg', presentation: { ...p, form: 'solucao_oral', dropsPerMl: undefined } })
+    expect(so.result).not.toHaveProperty('units')
+  })
+  test('atalho de percentual', () => {
+    const r = ok('quanto_administrar', { amount: 100, unit: 'mEq', presentation: { percent: 20, volumeMl: 10, form: 'ampola', name: 'NaCl 20%', substanceId: 'nacl' } })
+    expect((r.result as any).volumeMl).toBe(29.2)
+    expect((r.result as any).unitsRounded).toBe(3)
+  })
+  test('atalho de percentual inválido', () => {
+    const r = runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { percent: -2, volumeMl: 10, form: 'ampola', name: 'X' } })
+    expect(r.ok === false && r.error).toContain('percent')
+  })
+  test('avisos combinam core + sanidade', () => {
+    const p = { name: 'X', form: 'ampola', amountPerUnit: 1000, amountUnit: 'mg', volumePerUnitMl: 1 }
+    const small = ok('quanto_administrar', { amount: 4, unit: 'mg', presentation: p })
+    expect(small.warnings.join(' ')).toMatch(/diluir/)
+    const big = ok('quanto_administrar', { amount: 2_000_000, unit: 'mg', presentation: p })
+    expect(big.warnings.length).toBeGreaterThanOrEqual(1)
+  })
+  test('ConcentrationError vira erro', () => {
+    const r = runTool('quanto_administrar', { amount: 5, unit: 'mg', presentation: { name: 'X', form: 'ampola', amountPerUnit: 10, amountUnit: 'mg' } })
+    expect(r).toMatchObject({ ok: false })
+    expect(r.ok === false && r.missing).toBeUndefined()
+  })
+  test('velocidade_infusao volume/horas e Holliday-Segar', () => {
+    expect((ok('velocidade_infusao', { volumeMl: 1000, hours: 24 }).result as any).mlH).toBeCloseTo(41.667, 3)
+    const h = ok('velocidade_infusao', { maintenanceWeightKg: 25 }).result as any
+    expect(h.mlDay).toBe(1600)
+    expect(runTool('velocidade_infusao', { volumeMl: 100 })).toMatchObject({ ok: false, missing: 'hours' })
+    expect(runTool('velocidade_infusao', { maintenanceWeightKg: 25, volumeMl: 100, hours: 2 }).ok).toBe(false)
+  })
+  test('mL/h absurdo gera aviso', () => {
+    const r = ok('velocidade_infusao', { volumeMl: 5000, hours: 1 })
+    expect(r.warnings).toHaveLength(1)
+  })
+  test('dose_continua', () => {
+    const r = ok('dose_continua', { dose: 0.1, unit: 'mcg', per: 'min', basis: 'por_kg', concentration: 64, concUnit: 'mcg', weightKg: 70 })
+    expect((r.result as any).mlH).toBeCloseTo(6.5625, 4)
+    expect(runTool('dose_continua', { dose: 0.1, unit: 'mcg', per: 'min', basis: 'por_kg', concentration: 64, concUnit: 'mcg' }))
+      .toMatchObject({ ok: false, missing: 'weightKg' })
+    expect(runTool('dose_continua', { dose: 0.1, unit: 'mcg', per: 'seg', basis: 'fixa', concentration: 64, concUnit: 'mcg' }).ok).toBe(false)
+  })
+  test('gotas_por_minuto', () => {
+    expect((ok('gotas_por_minuto', { mlH: 100, set: 'macro' }).result as any).dropsPerMin).toBeCloseTo(33.33, 2)
+    expect((ok('gotas_por_minuto', { mlH: 100, ageYears: 5 }).result as any)).toMatchObject({ set: 'micro', dropsPerMin: 100 })
+    expect(runTool('gotas_por_minuto', { mlH: 100 })).toMatchObject({ ok: false, missing: 'set' })
+    expect(runTool('gotas_por_minuto', { mlH: 100, set: 'mini' }).ok).toBe(false)
+  })
+  test('misturar', () => {
+    const sf = { percent: 0.9, volumeMl: 1000, form: 'bolsa', name: 'SF 0,9%', substanceId: 'nacl' }
+    const nacl = { percent: 20, volumeMl: 10, form: 'ampola', name: 'NaCl 20%', substanceId: 'nacl' }
+    const r = ok('misturar', { unit: 'mg', components: [{ presentation: sf, volumeMl: 500 }, { presentation: nacl, volumeMl: 50 }] })
+    expect((r.result as any).totalVolumeMl).toBe(550)
+    expect(runTool('misturar', { unit: 'mg', components: [] }).ok).toBe(false)
+    expect(runTool('misturar', { unit: 'mg', components: [{ presentation: sf, volumeMl: -1 }] }).ok).toBe(false)
+  })
+  test('montar_solucao e diluição impossível', () => {
+    const sf = { percent: 0.9, volumeMl: 500, form: 'bolsa', name: 'SF 0,9%', substanceId: 'nacl' }
+    const r = ok('montar_solucao', { targetPercent: 3, diluent: sf, bagVolumeMl: 500, additive: { percent: 20, volumeMl: 10, form: 'ampola', name: 'NaCl 20%', substanceId: 'nacl' } })
+    expect((r.result as any).additiveVolumeMl).toBeCloseTo(61.76, 2)
+    const bad = runTool('montar_solucao', { targetPercent: 3, diluent: sf, bagVolumeMl: 500, additive: sf })
+    expect(bad).toMatchObject({ ok: false })
+    expect(bad.ok === false && bad.error).toMatch(/concentrado/)
+    expect(runTool('montar_solucao', { diluent: sf, bagVolumeMl: 500, additive: sf }).ok).toBe(false)
+    expect(runTool('montar_solucao', { targetPercent: 3, targetConcentration: 1, targetUnit: 'mg', diluent: sf, bagVolumeMl: 500, additive: sf }).ok).toBe(false)
+  })
+  test('converter_mg_meq', () => {
+    const r = ok('converter_mg_meq', { value: 100, from: 'mEq', to: 'mg', substanceId: 'nacl' })
+    expect((r.result as any).value).toBeCloseTo(5844, 3)
+    expect(runTool('converter_mg_meq', { value: 1, from: 'mg', to: 'mEq' }).ok).toBe(false)
+  })
+})

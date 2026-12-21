@@ -2,6 +2,7 @@ import type { AmountUnit } from './units.ts'
 import { fmtNum } from './format.ts'
 import { InvalidInputError } from './dose.ts'
 import { concentrationPerMl, convertAmount, type Presentation } from './presentation.ts'
+import { formLabel } from './labels.ts'
 
 export type AdministerResult = {
   volumeMl?: number
@@ -37,7 +38,7 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
   }
   const byVolume = LIQUID_BY_VOLUME.includes(p.form)
   if (!byVolume) {
-    steps.push(`${fmtNum(inPresUnit)} ${p.amountUnit} ÷ ${fmtNum(p.amountPerUnit)} ${p.amountUnit}/${p.form} = ${fmtNum(units)} ${p.form}`)
+    steps.push(`${fmtNum(inPresUnit)} ${p.amountUnit} ÷ ${fmtNum(p.amountPerUnit)} ${p.amountUnit}/${formLabel(p.form, 1)} = ${fmtNum(units)} ${formLabel(p.form, units)}`)
   }
 
   if (p.volumePerUnitMl !== undefined || !SOLID_FORMS.includes(p.form)) {
@@ -56,11 +57,11 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
   result.units = units
   if (OPEN_WHOLE_FORMS.includes(p.form)) {
     result.unitsRounded = Math.ceil(units - 1e-9)
-    steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${p.form}(s); o volume a aspirar continua exato`)
+    steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${formLabel(p.form, result.unitsRounded)}; o volume a aspirar continua exato`)
   } else {
     result.unitsRounded = units
     if (!byVolume && Math.abs(units - Math.round(units)) > 1e-9) {
-      warnings.push(`Dose corresponde a ${fmtNum(units)} ${p.form}; não é um número inteiro (não supor que dá para fracionar).`)
+      warnings.push(`Dose corresponde a ${fmtNum(units)} ${formLabel(p.form, units)}; não é um número inteiro (não supor que dá para fracionar).`)
     }
   }
   return result
