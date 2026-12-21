@@ -50,6 +50,11 @@ function num(o: Obj, k: string, opts: { required?: boolean; positive?: boolean }
 function nreq(o: Obj, k: string, positive = true): number {
   return num(o, k, { required: true, positive }) as number
 }
+function percentOf(o: Obj, k: string): number {
+  const v = nreq(o, k)
+  if (v > 100) throw new ValidationError(`"${k}" deve ser um número maior que zero e no máximo 100 (% p/v)`)
+  return v
+}
 function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required: true): T
 function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required?: false): T | undefined
 function oneOf<T extends string>(o: Obj, k: string, list: readonly T[], required = false): T | undefined {
@@ -73,6 +78,7 @@ function str(o: Obj, k: string, required = false): string | undefined {
 }
 
 function parsePresentation(v: unknown, field: string, allowZeroAmount = false): Presentation {
+  if (v === undefined || v === null) throw new ValidationError(`Dado ausente: "${field}" é obrigatório`, field)
   const o = asObj(v, field)
   const sub = str(o, 'substanceId')
   if (sub !== undefined && !Object.hasOwn(SUBSTANCES, sub)) {
@@ -88,7 +94,13 @@ function parsePresentation(v: unknown, field: string, allowZeroAmount = false): 
   }
   return wrap(() => {
     if (has(o, 'percent')) {
-      return fromPercent(nreq(o, 'percent'), nreq(o, 'volumeMl'), oneOf(o, 'form', FORMS, true) as Form, str(o, 'name', true) as string, sub)
+      for (const k of ['amountPerUnit', 'amountUnit', 'volumePerUnitMl']) {
+        if (has(o, k)) throw new ValidationError(`"${k}" não pode vir junto com "percent": informe percent OU a forma explícita`)
+      }
+      const p = fromPercent(percentOf(o, 'percent'), nreq(o, 'volumeMl'), oneOf(o, 'form', FORMS, true) as Form, str(o, 'name', true) as string, sub)
+      const dpm = num(o, 'dropsPerMl'); if (dpm !== undefined) p.dropsPerMl = dpm
+      if (p.substanceId === undefined) delete p.substanceId
+      return p
     }
     const p: Presentation = {
       name: str(o, 'name', true) as string,
@@ -309,7 +321,7 @@ const IMPLS: Record<string, Impl> = {
   montar_solucao(o) {
     let concentrationPerMl: number
     let unit: AmountUnit
-    const pct = num(o, 'targetPercent')
+    const pct = has(o, 'targetPercent') ? percentOf(o, 'targetPercent') : undefined
     if (pct !== undefined) {
       if (has(o, 'targetConcentration') || has(o, 'targetUnit')) throw new ValidationError('Informe targetPercent OU targetConcentration + targetUnit, não os dois')
       concentrationPerMl = pct * 10 // 1% = 10 mg/mL
@@ -326,7 +338,7 @@ const IMPLS: Record<string, Impl> = {
     return { result: r, warnings: sanityWarnings({ volumeMl: r.additiveVolumeMl, unitsRounded: Math.ceil(r.additiveUnits - 1e-9) }) }
   },
   converter_mg_meq(o) {
-    const value = nreq(o, 'value', false)
+    const value = nreq(o, 'value')
     const from = oneOf(o, 'from', AMOUNT_UNITS, true)
     const to = oneOf(o, 'to', AMOUNT_UNITS, true)
     const sub = oneOf(o, 'substanceId', SUBSTANCE_IDS)

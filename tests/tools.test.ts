@@ -189,3 +189,49 @@ describe('resultados', () => {
     expect(runTool('converter_mg_meq', { value: 1, from: 'mg', to: 'mEq' }).ok).toBe(false)
   })
 })
+
+describe('rodada de correção 1', () => {
+  const sf = { percent: 0.9, volumeMl: 500, form: 'bolsa', name: 'SF 0,9%', substanceId: 'nacl' }
+  const nacl20 = { percent: 20, volumeMl: 10, form: 'ampola', name: 'NaCl 20%', substanceId: 'nacl' }
+  test('percent preserva dropsPerMl', () => {
+    const r = ok('quanto_administrar', { amount: 180, unit: 'mg', presentation: { name: 'Dipirona gotas', form: 'gotas', percent: 50, volumeMl: 20, dropsPerMl: 20 } })
+    expect((r.result as any).volumeMl).toBe(0.36)
+    expect((r.result as any).drops).toBeCloseTo(7.2, 5)
+  })
+  test('percent junto com forma explícita é erro', () => {
+    for (const extra of [{ amountPerUnit: 1 }, { amountUnit: 'mg' }, { volumePerUnitMl: 5 }]) {
+      const r = runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { ...nacl20, ...extra } })
+      expect(r.ok).toBe(false)
+      expect(r.ok === false && r.error).toMatch(/percent OU/)
+    }
+  })
+  test('percent fora de (0,100] é erro nomeando o campo', () => {
+    for (const pc of [500, 100.5, 0, -2]) {
+      const r = runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { ...nacl20, percent: pc } })
+      expect(r.ok === false && r.error).toContain('percent')
+    }
+    expect(runTool('quanto_administrar', { amount: 1, unit: 'mg', presentation: { ...nacl20, percent: 100 } }).ok).toBe(true)
+    for (const t of [500, 0, -1]) {
+      const r = runTool('montar_solucao', { targetPercent: t, diluent: sf, bagVolumeMl: 500, additive: nacl20 })
+      expect(r.ok === false && r.error).toContain('targetPercent')
+    }
+  })
+  test('converter_mg_meq exige value > 0', () => {
+    for (const v of [-5, 0]) {
+      const r = runTool('converter_mg_meq', { value: v, from: 'g', to: 'mg' })
+      expect(r.ok === false && r.error).toContain('value')
+    }
+  })
+  test('apresentação ausente devolve missing; tipo errado não', () => {
+    expect(runTool('montar_solucao', { targetPercent: 3, bagVolumeMl: 500, additive: nacl20 })).toMatchObject({ ok: false, missing: 'diluent' })
+    expect(runTool('montar_solucao', { targetPercent: 3, diluent: sf, bagVolumeMl: 500 })).toMatchObject({ ok: false, missing: 'additive' })
+    expect(runTool('misturar', { unit: 'mg', components: [{ volumeMl: 5 }] })).toMatchObject({ ok: false, missing: 'components[0].presentation' })
+    for (const bad of [
+      runTool('montar_solucao', { targetPercent: 3, diluent: 'x', bagVolumeMl: 500, additive: nacl20 }),
+      runTool('misturar', { unit: 'mg', components: [{ volumeMl: 5, presentation: 7 }] }),
+    ]) {
+      expect(bad.ok).toBe(false)
+      expect(bad.ok === false && bad.missing).toBeUndefined()
+    }
+  })
+})
