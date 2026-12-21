@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { fmtNum } from '../core/format.ts'
+import { fmtNum } from '../supabase/functions/_shared/core/format.ts'
 
 describe('fmtNum', () => {
   test('>= 1: até 2 casas, vírgula decimal, milhar com ponto', () => {

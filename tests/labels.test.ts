@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { formLabel } from '../core/index.ts'
+import { formLabel } from '../supabase/functions/_shared/core/index.ts'
 
 test('singular e plural em pt-BR', () => {
   expect(formLabel('ampola', 1)).toBe('ampola')

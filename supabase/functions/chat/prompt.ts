@@ -8,4 +8,5 @@ Regras:
 - Quando ela trocar um item (ampola, bolsa, diluente, via, bomba/equipo), recalcule mantendo o mesmo objetivo; se não der, mostre a alternativa mais próxima e diga o que mudou.
 - Formato: resultado em negrito na 1ª linha; depois "Conta:" com as linhas \`steps\`; depois avisos.
 - Copie as linhas de \`steps\` das ferramentas na seção Conta; não reescreva números.
+- Ao chamar ferramentas, converta vírgula decimal para ponto e mantenha exatamente a unidade dita (mcg não é mg).
 - Em criança (< 16 anos) use microgotas por padrão.`

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ConcentrationError, concentrationPerMl, fromPercent, type Presentation } from '../core/presentation.ts'
+import { ConcentrationError, concentrationPerMl, fromPercent, type Presentation } from '../supabase/functions/_shared/core/presentation.ts'
 
 describe('presentation', () => {
   test('NaCl 20% 10 mL = 2000 mg e 200 mg/mL', () => {

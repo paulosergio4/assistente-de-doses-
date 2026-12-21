@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { bsaMosteller, computeDose, InvalidInputError, MissingDataError } from '../core/index.ts'
+import { bsaMosteller, computeDose, InvalidInputError, MissingDataError } from '../supabase/functions/_shared/core/index.ts'
 
 describe('computeDose', () => {
   test('ceftriaxona 100 mg/kg/dia, 18 kg, 12/12h → 900 mg/dose', () => {

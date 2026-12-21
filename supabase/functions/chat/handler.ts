@@ -1,4 +1,4 @@
-import { TOOLS, runTool } from '../../../core/tools.ts'
+import { TOOLS, runTool } from '../_shared/core/tools.ts'
 import { SYSTEM_PROMPT } from './prompt.ts'
 import type { ClaudeResponse } from './claude.ts'
 
@@ -67,18 +67,19 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const resp = await deps.callClaude({
         model: deps.model, max_tokens: 2048, system: SYSTEM_PROMPT, tools: TOOLS, messages,
       })
-      if (resp.stop_reason !== 'tool_use') {
-        const reply = resp.content
+      const toolUses = resp.content.filter((b) => b.type === 'tool_use')
+      if (resp.stop_reason !== 'tool_use' || toolUses.length === 0) {
+        let reply = resp.content
           .filter((b) => b.type === 'text' && typeof b.text === 'string')
           .map((b) => b.text as string).join('')
+        if (!reply.trim()) reply = 'Não consegui montar a resposta. Pode reformular o pedido?'
+        else if (resp.stop_reason === 'max_tokens') reply += '\n\n⚠️ Resposta cortada. Peça de novo.'
         return json(200, { reply })
       }
-      const results = resp.content
-        .filter((b) => b.type === 'tool_use')
-        .map((b) => {
-          const r = runTool(String(b.name), b.input)
-          return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(r), ...(r.ok ? {} : { is_error: true }) }
-        })
+      const results = toolUses.map((b) => {
+        const r = runTool(String(b.name), b.input)
+        return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(r), ...(r.ok ? {} : { is_error: true }) }
+      })
       messages.push({ role: 'assistant', content: resp.content }, { role: 'user', content: results })
     }
     return json(200, { reply: 'Não consegui terminar essa conta. Pode reformular o pedido, com menos etapas de uma vez?' })

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   buildSolution, concentrationPerMl, fromPercent, ImpossibleDilutionError, InvalidInputError, mix,
   type Presentation,
-} from '../core/index.ts'
+} from '../supabase/functions/_shared/core/index.ts'
 
 const sf09 = fromPercent(0.9, 500, 'bolsa', 'SF 0,9% 500 mL', 'nacl')
 const ref = (pct: number) => fromPercent(pct, 1000, 'bolsa', '', 'nacl')

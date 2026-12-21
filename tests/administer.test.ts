@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { amountToAdminister, roundVolumeMl, fromPercent, InvalidInputError, ConcentrationError, convertAmount } from '../core/index.ts'
+import { amountToAdminister, roundVolumeMl, fromPercent, InvalidInputError, ConcentrationError, convertAmount } from '../supabase/functions/_shared/core/index.ts'
 
 describe('roundVolumeMl', () => {
   test('< 1 mL: 2 casas; 1–10: 1 casa; > 10: 1 casa', () => {

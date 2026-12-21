@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["core", "tests"]
+  "include": ["supabase/functions/_shared", "supabase/functions/chat/handler.ts", "supabase/functions/chat/claude.ts", "supabase/functions/chat/prompt.ts", "tests"]
 }

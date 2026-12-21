@@ -105,7 +105,33 @@ describe('handle', () => {
   })
 })
 
+describe('respostas atípicas', () => {
+  test('tool_use sem blocos tool_use → resposta final', async () => {
+    const callClaude = vi.fn(async () => ({ stop_reason: 'tool_use', content: [{ type: 'text', text: 'texto' }] }))
+    const r = await handle(post(okBody), mkDeps({ callClaude }))
+    expect(callClaude).toHaveBeenCalledTimes(1)
+    expect((await r.json()).reply).toBe('texto')
+  })
+  test('tool_use sem nenhum bloco → mensagem amigável, sem content vazio', async () => {
+    const callClaude = vi.fn(async () => ({ stop_reason: 'tool_use', content: [] }))
+    const r = await handle(post(okBody), mkDeps({ callClaude }))
+    expect(callClaude).toHaveBeenCalledTimes(1)
+    expect((await r.json()).reply).toMatch(/reformular/)
+  })
+  test('max_tokens acrescenta aviso', async () => {
+    const r = await handle(post(okBody), mkDeps({ callClaude: async () => ({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'parcial' }] }) }))
+    expect((await r.json()).reply).toBe('parcial\n\n⚠️ Resposta cortada. Peça de novo.')
+  })
+  test('texto vazio → mensagem amigável', async () => {
+    const r = await handle(post(okBody), mkDeps({ callClaude: async () => ({ stop_reason: 'end_turn', content: [] }) }))
+    expect((await r.json()).reply).toMatch(/reformular/)
+  })
+})
+
 describe('prompt', () => {
+  test('vírgula e unidade', () => {
+    expect(SYSTEM_PROMPT).toContain('Ao chamar ferramentas, converta vírgula decimal para ponto e mantenha exatamente a unidade dita (mcg não é mg).')
+  })
   test('regras principais', () => {
     expect(SYSTEM_PROMPT).toContain('Copie as linhas de `steps` das ferramentas na seção Conta; não reescreva números.')
     expect(SYSTEM_PROMPT).toContain('Se a ferramenta devolver `missing`, pergunte esse dado.')

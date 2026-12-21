@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { runTool, TOOLS, SUBSTANCES } from '../core/index.ts'
+import { runTool, TOOLS, SUBSTANCES } from '../supabase/functions/_shared/core/index.ts'
 
 const frasco = { name: 'Ceftriaxona 1 g', form: 'frasco', amountPerUnit: 1, amountUnit: 'g', volumePerUnitMl: 10 }
 const ok = (name: string, input: unknown) => {

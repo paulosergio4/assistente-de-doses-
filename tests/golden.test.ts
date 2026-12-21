@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { runTool } from '../core/index.ts'
+import { runTool } from '../supabase/functions/_shared/core/index.ts'
 import casosJson from './golden/casos.json'
 
 type Caso = {

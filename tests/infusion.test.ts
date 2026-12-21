@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
   continuousToMlH, defaultDropSet, dropsPerMin, InvalidInputError,
   maintenanceHollidaySegar, MissingDataError, rateMlH,
-} from '../core/index.ts'
+} from '../supabase/functions/_shared/core/index.ts'
 
 describe('infusion', () => {
   test('noradrenalina 0,1 mcg/kg/min, 70 kg, 64 mcg/mL → 6,5625 mL/h', () => {

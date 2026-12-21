@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { toMg, fromMg } from '../core/units.ts'
-import { SUBSTANCES, mgToMEq, mEqToMg } from '../core/substances.ts'
+import { toMg, fromMg } from '../supabase/functions/_shared/core/units.ts'
+import { SUBSTANCES, mgToMEq, mEqToMg } from '../supabase/functions/_shared/core/substances.ts'
 
 test('mg/mcg/g', () => {
   expect(toMg(500, 'mcg')).toBe(0.5)

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { sanityWarnings } from '../core/index.ts'
+import { sanityWarnings } from '../supabase/functions/_shared/core/index.ts'
 
 test('avisos de absurdo', () => {
   expect(sanityWarnings({ mlH: 4000 })).toHaveLength(1)
