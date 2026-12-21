@@ -69,7 +69,9 @@ VITE_SUPABASE_URL=https://<PROJECT_REF>.supabase.co \
 VITE_SUPABASE_ANON_KEY=<ANON_KEY> \
 npm run build
 
-cd "<CAMINHO_DO_REPO_meus-projetos>" && mkdir -p assistente-doses && rm -rf ./assistente-doses/* && cp -r <CAMINHO_DESTE_REPO>/dist/. ./assistente-doses/
+PAGES="<CAMINHO_DO_REPO_meus-projetos>"   # caminho absoluto, ex.: /home/voce/meus-projetos
+SRC="<CAMINHO_DESTE_REPO>"                # caminho absoluto deste repositório
+[ -n "$PAGES" ] && [ -d "$PAGES" ] && [ -d "$SRC/dist" ] && cd "$PAGES" && mkdir -p assistente-doses && rm -rf ./assistente-doses/* && cp -r "$SRC/dist/." ./assistente-doses/
 git add assistente-doses
 git commit -m "assistente-doses: deploy"
 git push
@@ -77,7 +79,7 @@ git push
 
 ## Teste no celular
 
-Abra o site, entre com o e-mail cadastrado e rode cada caso de `evals/casos.md`. Comece uma conversa nova (botão "Novo caso") antes de cada caso, para um não influenciar o outro. Compare com o "Esperado" de cada um; todos devem bater.
+Abra o site, entre com o e-mail cadastrado e rode cada caso de `evals/casos.md`. Comece um "Novo caso" antes de cada caso, exceto o caso 6, que continua a conversa do caso 2. Compare com o "Esperado" de cada um; todos devem bater.
 
 ## Conferência da Stefania
 
