@@ -2,12 +2,24 @@ import { describe, expect, test } from 'vitest'
 import { amountToAdminister, roundVolumeMl, fromPercent, InvalidInputError, ConcentrationError, convertAmount } from '../supabase/functions/_shared/core/index.ts'
 
 describe('roundVolumeMl', () => {
-  test('< 1 mL: 2 casas; 1–10: 1 casa; > 10: 1 casa', () => {
+  test('0,1–10 mL: 2 casas; ≥ 10 mL: 1 casa', () => {
     expect(roundVolumeMl(0.36)).toBe(0.36)
     expect(roundVolumeMl(0.364)).toBe(0.36)
-    expect(roundVolumeMl(9.04)).toBe(9)
-    expect(roundVolumeMl(2.96)).toBe(3)
+    expect(roundVolumeMl(9.04)).toBe(9.04)
+    expect(roundVolumeMl(2.96)).toBe(2.96)
+    expect(roundVolumeMl(2.964)).toBe(2.96)
+    expect(roundVolumeMl(9.996)).toBe(10)
+    expect(roundVolumeMl(10)).toBe(10)
     expect(roundVolumeMl(12.34)).toBe(12.3)
+  })
+  test('M6: fronteira de 0,1 mL', () => {
+    expect(roundVolumeMl(0.1)).toBe(0.1)
+    expect(roundVolumeMl(0.0999)).toBe(0.0999)
+    expect(roundVolumeMl(0.09999)).toBe(0.1)
+    const p = { name: 'X', form: 'ampola', amountPerUnit: 1, amountUnit: 'mg', volumePerUnitMl: 1 } as const
+    expect(amountToAdminister(0.1, 'mg', p).warnings.join(' ')).not.toMatch(/diluir/)
+    expect(amountToAdminister(0.1, 'mg', p).volumeMl).toBe(0.1)
+    expect(amountToAdminister(0.0999, 'mg', p).warnings.join(' ')).toMatch(/diluir/)
   })
   test('volume pequeno não vira zero', () => {
     expect(roundVolumeMl(0.044)).toBe(0.044)
@@ -92,5 +104,16 @@ describe('amountToAdminister', () => {
   test('unidade incompatível → ConcentrationError', () => {
     const p = { name: 'X', form: 'comprimido', amountPerUnit: 500, amountUnit: 'mg' } as const
     expect(() => amountToAdminister(5, 'mEq', p)).toThrow(ConcentrationError)
+  })
+  test('M1: volume arredondado usa ≈ e não se diz exato', () => {
+    const p = { name: 'X 3 mg/mL', form: 'ampola', amountPerUnit: 3, amountUnit: 'mg', volumePerUnitMl: 1 } as const
+    const r = amountToAdminister(10, 'mg', p) // 3,333… mL
+    expect(r.volumeMl).toBe(3.33)
+    const t = r.steps.join('\n')
+    expect(t).toContain('10 mg ÷ 3 mg/mL ≈ 3,33 mL')
+    expect(t).not.toMatch(/exato/)
+    const exato = amountToAdminister(900, 'mg', { name: 'C', form: 'frasco', amountPerUnit: 1, amountUnit: 'g', volumePerUnitMl: 10 })
+    expect(exato.steps.join('\n')).toContain('900 mg ÷ 100 mg/mL = 9 mL')
+    expect(exato.steps.join('\n')).not.toMatch(/exato/)
   })
 })

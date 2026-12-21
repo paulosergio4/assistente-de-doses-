@@ -13,11 +13,16 @@ export type AdministerResult = {
   warnings: string[]
 }
 
-/** < 0,1 mL: 3 algarismos significativos; 0,1–1 mL: 2 casas; ≥ 1 mL: 1 casa. Nunca devolve 0 para volume positivo. */
+/** < 0,1 mL: 3 algarismos significativos; 0,1–10 mL: 2 casas; ≥ 10 mL: 1 casa. Nunca devolve 0 para volume positivo. */
 export function roundVolumeMl(ml: number): number {
   if (!(ml > 0) || !Number.isFinite(ml)) return ml
   if (ml < 0.1) return Number(ml.toPrecision(3))
-  return ml < 1 ? Math.round(ml * 100) / 100 : Math.round(ml * 10) / 10
+  return ml < 10 ? Math.round(ml * 100) / 100 : Math.round(ml * 10) / 10
+}
+
+/** true se o valor mostrado difere do exato (aí o passo usa "≈"). */
+export function wasRounded(shown: number, exact: number): boolean {
+  return Math.abs(shown - exact) > 1e-9 * Math.max(1, Math.abs(exact))
 }
 
 const SOLID_FORMS = ['comprimido', 'capsula']
@@ -46,7 +51,7 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
     const exactMl = amount / conc
     const volumeMl = roundVolumeMl(exactMl)
     result.volumeMl = volumeMl
-    steps.push(`${fmtNum(amount)} ${unit} ÷ ${fmtNum(conc)} ${unit}/mL = ${fmtNum(volumeMl)} mL`)
+    steps.push(`${fmtNum(amount)} ${unit} ÷ ${fmtNum(conc)} ${unit}/mL ${wasRounded(volumeMl, exactMl) ? '≈' : '='} ${fmtNum(volumeMl)} mL`)
     if (exactMl < 0.1) warnings.push('Volume muito pequeno; considerar diluir.')
     if (p.dropsPerMl !== undefined) {
       result.drops = exactMl * p.dropsPerMl
@@ -57,7 +62,7 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
   result.units = units
   if (OPEN_WHOLE_FORMS.includes(p.form)) {
     result.unitsRounded = Math.ceil(units - 1e-9)
-    steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${formLabel(p.form, result.unitsRounded)}; o volume a aspirar continua exato`)
+    steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${formLabel(p.form, result.unitsRounded)}; aspirar só o volume calculado`)
   } else {
     result.unitsRounded = units
     if (!byVolume && Math.abs(units - Math.round(units)) > 1e-9) {

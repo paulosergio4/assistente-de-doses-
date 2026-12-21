@@ -191,10 +191,14 @@ export const TOOLS: { name: string; description: string; input_schema: object }[
   },
   {
     name: 'gotas_por_minuto',
-    description: 'Converte mL/h em gotas/min. Macrogotas = 20 gotas/mL; microgotas = 60 microgotas/mL. Informe set (macro|micro) ou ageYears (menor de 16 anos usa micro por padrão).',
+    description: 'Converte mL/h em gotas/min. Macrogotas = 20 gotas/mL; microgotas = 60 microgotas/mL, salvo se ela informar o fator do equipo (dropsPerMlSet, que substitui 20/60). Se ela disse o equipo, passe set; senão, quando a idade é conhecida, passe ageYears em vez de supor set (menor de 16 anos usa micro por padrão).',
     input_schema: {
       type: 'object',
-      properties: { mlH: NUM, set: enumProp(DROP_SETS), ageYears: { type: 'number', description: 'Idade em anos, para escolher o equipo padrão' } },
+      properties: {
+        mlH: NUM, set: enumProp(DROP_SETS),
+        ageYears: { type: 'number', description: 'Idade em anos, para escolher o equipo padrão (preferir a set quando a idade é conhecida e ela não disse o equipo)' },
+        dropsPerMlSet: { ...NUM, description: 'Fator do equipo em gotas/mL, só se informado (substitui macro 20 / micro 60)' },
+      },
       required: ['mlH'],
     },
   },
@@ -275,8 +279,9 @@ const IMPLS: Record<string, Impl> = {
     const p = parsePresentation(o.presentation, 'presentation')
     const r = amountToAdminister(amount, unit, p)
     const byVolume = BY_VOLUME_FORMS.includes(p.form)
-    const { units: _u, unitsRounded: _ur, ...rest } = r
-    const result = byVolume ? rest : r
+    const { warnings: _w, ...noWarn } = r
+    const { units: _u, unitsRounded: _ur, ...rest } = noWarn
+    const result = byVolume ? rest : noWarn
     return { result, warnings: [...r.warnings, ...sanityWarnings({ volumeMl: r.volumeMl, unitsRounded: byVolume ? undefined : r.unitsRounded })] }
   },
   velocidade_infusao(o) {
@@ -302,8 +307,14 @@ const IMPLS: Record<string, Impl> = {
   },
   gotas_por_minuto(o) {
     const mlH = nreq(o, 'mlH')
+    const factor = num(o, 'dropsPerMlSet')
     let set = oneOf(o, 'set', DROP_SETS)
     const steps: string[] = []
+    if (factor !== undefined) {
+      const d = dropsPerMin(mlH, set ?? 'macro', factor)
+      steps.push(`${fmt(mlH)} mL/h × ${fmt(factor)} gotas/mL ÷ 60 = ${fmt(d)} gotas/min`)
+      return { result: { dropsPerMin: d, dropsPerMlSet: factor, steps }, warnings: sanityWarnings({ mlH }) }
+    }
     if (set === undefined) {
       const age = num(o, 'ageYears', { positive: false })
       if (age === undefined) throw new ValidationError('Dado ausente: informe "set" (macro|micro) ou "ageYears"', 'set')

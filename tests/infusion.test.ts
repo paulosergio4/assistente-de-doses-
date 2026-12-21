@@ -14,6 +14,15 @@ describe('infusion', () => {
   test('concentração em mg/mL convertida', () => {
     expect(continuousToMlH(0.1, 'mcg', 'min', 'por_kg', 0.064, 'mg', 70).mlH).toBeCloseTo(6.5625, 4)
   })
+  test('I3: unidades diferentes mostram a concentração convertida', () => {
+    const r = continuousToMlH(0.1, 'mcg', 'min', 'por_kg', 0.064, 'mg', 70)
+    expect(r.steps[1]).toBe('0,064 mg/mL = 64 mcg/mL; 420 mcg/h ÷ 64 mcg/mL = 6,56 mL/h')
+  })
+  test('M3: fator do equipo informado substitui 20/60', () => {
+    expect(dropsPerMin(60, 'macro', 15)).toBe(15)
+    expect(dropsPerMin(60, 'micro', 15)).toBe(15)
+    expect(() => dropsPerMin(60, 'macro', 0)).toThrow(InvalidInputError)
+  })
   test('dose fixa por hora', () => {
     expect(continuousToMlH(2, 'mg', 'h', 'fixa', 1, 'mg').mlH).toBe(2)
   })

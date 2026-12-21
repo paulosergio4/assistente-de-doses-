@@ -41,17 +41,22 @@ export function continuousToMlH(
   const doseLabel = `${fmt(dose)} ${unit}${basis === 'por_kg' ? '/kg' : ''}/${per}`
   const mult = (basis === 'por_kg' ? ` × ${fmt(kg)} kg` : '') + (per === 'min' ? ' × 60' : '')
   const doseInUnit = doseMcgH / MCG_PER[unit]
+  const concInUnit = concMcgMl / MCG_PER[unit]
+  const conv = unit !== concUnit ? `${fmt(concentration)} ${concUnit}/mL = ${fmt(concInUnit)} ${unit}/mL; ` : ''
   const steps = [
     `${doseLabel}${mult} = ${fmt(doseInUnit)} ${unit}/h`,
-    `${fmt(doseInUnit)} ${unit}/h ÷ ${fmt(concentration)} ${concUnit}/mL`
-      + (unit !== concUnit ? ` (convertido para a mesma unidade)` : '')
-      + ` = ${fmt(mlH)} mL/h`,
+    `${conv}${fmt(doseInUnit)} ${unit}/h ÷ ${fmt(concInUnit)} ${unit}/mL = ${fmt(mlH)} mL/h`,
   ]
   return { mlH, steps }
 }
 
-export function dropsPerMin(mlH: number, set: 'macro' | 'micro'): number {
+/** gotas/min = mL/h × fator ÷ 60. Fator: dropsPerMlSet se informado; senão macro 20, micro 60. */
+export function dropsPerMin(mlH: number, set: 'macro' | 'micro', dropsPerMlSet?: number): number {
   pos('mlH', mlH)
+  if (dropsPerMlSet !== undefined) {
+    pos('dropsPerMlSet', dropsPerMlSet)
+    return (mlH * dropsPerMlSet) / 60
+  }
   return set === 'macro' ? (mlH * 20) / 60 : mlH
 }
 

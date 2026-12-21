@@ -278,3 +278,21 @@ describe('C1: misturar/montar_solucao por soluto', () => {
     expect(JSON.stringify(TOOLS)).toMatch(/outra substância[^"]*amountPerUnit 0/)
   })
 })
+
+describe('M3/M5', () => {
+  test('gotas_por_minuto com dropsPerMlSet dispensa set/idade e usa o fator', () => {
+    const r = ok('gotas_por_minuto', { mlH: 60, dropsPerMlSet: 15 })
+    expect((r.result as any).dropsPerMin).toBe(15)
+    expect((r.result as any).steps.join(' ')).toContain('60 mL/h × 15 gotas/mL ÷ 60 = 15 gotas/min')
+    expect(ok('gotas_por_minuto', { mlH: 60, set: 'micro', dropsPerMlSet: 15 }).result).toMatchObject({ dropsPerMin: 15 })
+    expect(runTool('gotas_por_minuto', { mlH: 60, dropsPerMlSet: 0 }).ok).toBe(false)
+    const schema = JSON.stringify(TOOLS.find((t) => t.name === 'gotas_por_minuto'))
+    expect(schema).toContain('dropsPerMlSet')
+  })
+  test('quanto_administrar: warnings só no topo, não dentro de result', () => {
+    const p = { name: 'X', form: 'ampola', amountPerUnit: 1000, amountUnit: 'mg', volumePerUnitMl: 1 }
+    const r = ok('quanto_administrar', { amount: 4, unit: 'mg', presentation: p })
+    expect(r.result).not.toHaveProperty('warnings')
+    expect(r.warnings.join(' ')).toMatch(/diluir/)
+  })
+})
