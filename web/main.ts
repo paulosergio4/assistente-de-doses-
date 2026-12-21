@@ -17,8 +17,9 @@ function draw() {
   list.innerHTML = ''
   for (const m of chat.messages) {
     const d = document.createElement('div')
-    d.className = 'msg ' + m.role
-    d.innerHTML = renderMessage(m.content)
+    d.className = 'msg ' + m.role + (m.notice ? ' notice' : '')
+    if (m.notice) d.textContent = m.content
+    else d.innerHTML = renderMessage(m.content)
     list.appendChild(d)
   }
   if (busy) {

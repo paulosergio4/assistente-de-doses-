@@ -71,10 +71,14 @@ npm run build
 
 PAGES="<CAMINHO_DO_REPO_meus-projetos>"   # caminho absoluto, ex.: /home/voce/meus-projetos
 SRC="<CAMINHO_DESTE_REPO>"                # caminho absoluto deste repositório
-[ -n "$PAGES" ] && [ -d "$PAGES" ] && [ -d "$SRC/dist" ] && cd "$PAGES" && mkdir -p assistente-doses && rm -rf ./assistente-doses/* && cp -r "$SRC/dist/." ./assistente-doses/ \
-  && git add assistente-doses \
-  && git commit -m "assistente-doses: deploy" \
-  && git push
+if SRC=$(realpath "$SRC") && [ -n "$PAGES" ] && [ -d "$PAGES" ] && [ -d "$SRC/dist" ]; then
+  cd "$PAGES" && mkdir -p assistente-doses && rm -rf ./assistente-doses/* && cp -r "$SRC/dist/." ./assistente-doses/ \
+    && git add assistente-doses \
+    && git commit -m "assistente-doses: deploy" \
+    && git push
+else
+  echo "Caminho inválido: confira PAGES e SRC"
+fi
 ```
 
 ## Teste no celular

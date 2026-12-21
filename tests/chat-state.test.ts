@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { createChat } from '../web/chat.ts'
+import { createChat, TRIM_NOTICE } from '../web/chat.ts'
 
 test('ask acumula histórico e envia tudo', async () => {
   const sent: any[] = []
@@ -62,4 +62,21 @@ test('resposta de caso anterior é descartada após reset', async () => {
   release('velha')
   await p
   expect(c.messages).toEqual([])
+})
+
+test('M2: aviso único quando o corte descarta mensagens antigas, e nunca vai ao servidor', async () => {
+  const sent: any[][] = []
+  const c = createChat(async (m) => { sent.push(m.map((x) => ({ ...x }))); return 'r' })
+  for (let i = 0; i < 19; i++) await c.ask('m' + i)
+  expect(c.trimmed).toBe(false)
+  expect(c.messages.some((m) => m.notice)).toBe(false)
+  for (let i = 19; i < 30; i++) await c.ask('m' + i)
+  expect(c.trimmed).toBe(true)
+  const notices = c.messages.filter((m) => m.notice)
+  expect(notices).toHaveLength(1)
+  expect(notices[0].content).toBe(TRIM_NOTICE)
+  expect(TRIM_NOTICE).toBe('Conversa longa: as primeiras mensagens não estão mais sendo enviadas. Se o caso mudou, use Novo caso.')
+  for (const p of sent) expect(p.some((m: any) => m.content === TRIM_NOTICE)).toBe(false)
+  c.reset()
+  expect(c.trimmed).toBe(false)
 })
