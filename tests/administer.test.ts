@@ -10,7 +10,10 @@ describe('roundVolumeMl', () => {
     expect(roundVolumeMl(12.34)).toBe(12.3)
   })
   test('volume pequeno não vira zero', () => {
-    expect(roundVolumeMl(0.044)).toBe(0.04)
+    expect(roundVolumeMl(0.044)).toBe(0.044)
+    expect(roundVolumeMl(0.005)).toBe(0.005)
+    expect(roundVolumeMl(0.014)).toBe(0.014)
+    expect(roundVolumeMl(0.36)).toBe(0.36)
     expect(roundVolumeMl(0.004)).toBe(0.004)
     expect(roundVolumeMl(0.0044444)).toBe(0.00444)
   })
@@ -36,6 +39,14 @@ describe('amountToAdminister', () => {
     const p = { name: 'Dipirona gotas', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 } as const
     const r = amountToAdminister(180, 'mg', p)
     expect(r.volumeMl).toBe(0.36); expect(r.drops).toBeCloseTo(7.2, 5)
+  })
+  test('gotas: passos em mL/gotas, sem passo de unidades nem aviso fracionário', () => {
+    const p = { name: 'Dipirona gotas', form: 'gotas', amountPerUnit: 500, amountUnit: 'mg', volumePerUnitMl: 1, dropsPerMl: 20 } as const
+    const r = amountToAdminister(180, 'mg', p)
+    const s = r.steps.join('\n')
+    expect(s).not.toMatch(/mg\/gotas/)
+    expect(r.warnings).toEqual([])
+    expect(s).toContain('0,36 mL'); expect(s).toContain('7,2 gotas')
   })
   test('sem dropsPerMl não há gotas', () => {
     const p = { name: 'X', form: 'solucao_oral', amountPerUnit: 100, amountUnit: 'mg', volumePerUnitMl: 1 } as const

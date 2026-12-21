@@ -12,14 +12,15 @@ export type AdministerResult = {
   warnings: string[]
 }
 
-/** < 1 mL: 2 casas; ≥ 1 mL: 1 casa. Nunca devolve 0 para volume positivo (usa 3 algarismos significativos). */
+/** < 0,1 mL: 3 algarismos significativos; 0,1–1 mL: 2 casas; ≥ 1 mL: 1 casa. Nunca devolve 0 para volume positivo. */
 export function roundVolumeMl(ml: number): number {
   if (!(ml > 0) || !Number.isFinite(ml)) return ml
-  const r = ml < 1 ? Math.round(ml * 100) / 100 : Math.round(ml * 10) / 10
-  return r === 0 ? Number(ml.toPrecision(3)) : r
+  if (ml < 0.1) return Number(ml.toPrecision(3))
+  return ml < 1 ? Math.round(ml * 100) / 100 : Math.round(ml * 10) / 10
 }
 
 const SOLID_FORMS = ['comprimido', 'capsula']
+const LIQUID_BY_VOLUME = ['gotas', 'solucao_oral']
 const OPEN_WHOLE_FORMS = ['ampola', 'frasco', 'bolsa']
 
 export function amountToAdminister(amount: number, unit: AmountUnit, p: Presentation): AdministerResult {
@@ -34,7 +35,10 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
   if (unit !== p.amountUnit) {
     steps.push(`${fmtNum(amount)} ${unit} = ${fmtNum(inPresUnit)} ${p.amountUnit}`)
   }
-  steps.push(`${fmtNum(inPresUnit)} ${p.amountUnit} ÷ ${fmtNum(p.amountPerUnit)} ${p.amountUnit}/${p.form} = ${fmtNum(units)} ${p.form}`)
+  const byVolume = LIQUID_BY_VOLUME.includes(p.form)
+  if (!byVolume) {
+    steps.push(`${fmtNum(inPresUnit)} ${p.amountUnit} ÷ ${fmtNum(p.amountPerUnit)} ${p.amountUnit}/${p.form} = ${fmtNum(units)} ${p.form}`)
+  }
 
   if (p.volumePerUnitMl !== undefined || !SOLID_FORMS.includes(p.form)) {
     const conc = concentrationPerMl(p, unit) // lança ConcentrationError se faltar volume
@@ -55,7 +59,7 @@ export function amountToAdminister(amount: number, unit: AmountUnit, p: Presenta
     steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${p.form}(s); o volume a aspirar continua exato`)
   } else {
     result.unitsRounded = units
-    if (Math.abs(units - Math.round(units)) > 1e-9) {
+    if (!byVolume && Math.abs(units - Math.round(units)) > 1e-9) {
       warnings.push(`Dose corresponde a ${fmtNum(units)} ${p.form}; não é um número inteiro (não supor que dá para fracionar).`)
     }
   }
