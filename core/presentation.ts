@@ -34,11 +34,30 @@ export function fromPercent(
   return { name, form, amountPerUnit: percent * 10 * volumeMl, amountUnit: 'mg', volumePerUnitMl: volumeMl, substanceId }
 }
 
-function substanceOf(p: Presentation): Substance {
-  if (!p.substanceId) throw new ConcentrationError(`"${p.name}": sem substância informada; não dá para converter entre massa e mEq`)
-  const s = SUBSTANCES[p.substanceId]
-  if (!s) throw new ConcentrationError(`"${p.name}": substância desconhecida "${p.substanceId}"`)
+function substanceOf(substanceId: string | undefined, label: string): Substance {
+  if (!substanceId) throw new ConcentrationError(`"${label}": sem substância informada; não dá para converter entre massa e mEq`)
+  const s = SUBSTANCES[substanceId]
+  if (!s) throw new ConcentrationError(`"${label}": substância desconhecida "${substanceId}"`)
   return s
+}
+
+/** Converte uma quantidade entre unidades (massa↔massa, massa↔mEq com a substância). */
+export function convertAmount(
+  value: number,
+  from: AmountUnit,
+  to: AmountUnit,
+  substanceId?: string,
+  label: string = 'quantidade',
+): number {
+  if (from === to) return value
+  if (isMass(from)) {
+    const mg = toMg(value, from)
+    if (isMass(to)) return fromMg(mg, to)
+    if (to === 'mEq') return mgToMEq(mg, substanceOf(substanceId, label))
+  } else if (from === 'mEq' && isMass(to)) {
+    return fromMg(mEqToMg(value, substanceOf(substanceId, label)), to)
+  }
+  throw new ConcentrationError(`"${label}" está em ${from}; não dá para converter para ${to}`)
 }
 
 export function concentrationPerMl(p: Presentation, unit: AmountUnit): number {
@@ -46,16 +65,5 @@ export function concentrationPerMl(p: Presentation, unit: AmountUnit): number {
   if (v === undefined || !(v > 0)) {
     throw new ConcentrationError(`"${p.name}" não tem volume (> 0) informado; não há concentração por mL`)
   }
-  const perMl = (amount: number) => amount / v
-
-  if (unit === p.amountUnit) return perMl(p.amountPerUnit)
-
-  if (isMass(p.amountUnit)) {
-    const mg = toMg(p.amountPerUnit, p.amountUnit)
-    if (isMass(unit)) return perMl(fromMg(mg, unit))
-    if (unit === 'mEq') return perMl(mgToMEq(mg, substanceOf(p)))
-  } else if (p.amountUnit === 'mEq' && isMass(unit)) {
-    return perMl(fromMg(mEqToMg(p.amountPerUnit, substanceOf(p)), unit))
-  }
-  throw new ConcentrationError(`"${p.name}" está em ${p.amountUnit}; não dá para obter concentração em ${unit}`)
+  return convertAmount(p.amountPerUnit, p.amountUnit, unit, p.substanceId, p.name) / v
 }

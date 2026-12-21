@@ -1,4 +1,5 @@
 import type { AmountUnit } from './units.ts'
+import { fmtNum } from './format.ts'
 
 export type DoseBasis = 'fixa' | 'por_kg' | 'por_m2'
 export type DosePeriod = 'por_dose' | 'por_dia'
@@ -41,8 +42,7 @@ export class InvalidInputError extends Error {
   }
 }
 
-const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
-const fmt = (n: number) => nf.format(n)
+const fmt = fmtNum
 
 function check(field: string, v: number | undefined): void {
   if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0)) {

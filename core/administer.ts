@@ -1,0 +1,63 @@
+import type { AmountUnit } from './units.ts'
+import { fmtNum } from './format.ts'
+import { InvalidInputError } from './dose.ts'
+import { concentrationPerMl, convertAmount, type Presentation } from './presentation.ts'
+
+export type AdministerResult = {
+  volumeMl?: number
+  units: number
+  unitsRounded: number
+  drops?: number
+  steps: string[]
+  warnings: string[]
+}
+
+/** < 1 mL: 2 casas; ≥ 1 mL: 1 casa. Nunca devolve 0 para volume positivo (usa 3 algarismos significativos). */
+export function roundVolumeMl(ml: number): number {
+  if (!(ml > 0) || !Number.isFinite(ml)) return ml
+  const r = ml < 1 ? Math.round(ml * 100) / 100 : Math.round(ml * 10) / 10
+  return r === 0 ? Number(ml.toPrecision(3)) : r
+}
+
+const SOLID_FORMS = ['comprimido', 'capsula']
+const OPEN_WHOLE_FORMS = ['ampola', 'frasco', 'bolsa']
+
+export function amountToAdminister(amount: number, unit: AmountUnit, p: Presentation): AdministerResult {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) throw new InvalidInputError('amount')
+
+  const steps: string[] = []
+  const warnings: string[] = []
+  const result: AdministerResult = { units: 0, unitsRounded: 0, steps, warnings }
+
+  const inPresUnit = convertAmount(amount, unit, p.amountUnit, p.substanceId, p.name)
+  const units = inPresUnit / p.amountPerUnit
+  if (unit !== p.amountUnit) {
+    steps.push(`${fmtNum(amount)} ${unit} = ${fmtNum(inPresUnit)} ${p.amountUnit}`)
+  }
+  steps.push(`${fmtNum(inPresUnit)} ${p.amountUnit} ÷ ${fmtNum(p.amountPerUnit)} ${p.amountUnit}/${p.form} = ${fmtNum(units)} ${p.form}`)
+
+  if (p.volumePerUnitMl !== undefined || !SOLID_FORMS.includes(p.form)) {
+    const conc = concentrationPerMl(p, unit) // lança ConcentrationError se faltar volume
+    const exactMl = amount / conc
+    const volumeMl = roundVolumeMl(exactMl)
+    result.volumeMl = volumeMl
+    steps.push(`${fmtNum(amount)} ${unit} ÷ ${fmtNum(conc)} ${unit}/mL = ${fmtNum(volumeMl)} mL`)
+    if (exactMl < 0.1) warnings.push('Volume muito pequeno; considerar diluir.')
+    if (p.dropsPerMl !== undefined) {
+      result.drops = exactMl * p.dropsPerMl
+      steps.push(`${fmtNum(exactMl)} mL × ${fmtNum(p.dropsPerMl)} gotas/mL = ${fmtNum(result.drops)} gotas`)
+    }
+  }
+
+  result.units = units
+  if (OPEN_WHOLE_FORMS.includes(p.form)) {
+    result.unitsRounded = Math.ceil(units - 1e-9)
+    steps.push(`Abrir ${fmtNum(result.unitsRounded)} ${p.form}(s); o volume a aspirar continua exato`)
+  } else {
+    result.unitsRounded = units
+    if (Math.abs(units - Math.round(units)) > 1e-9) {
+      warnings.push(`Dose corresponde a ${fmtNum(units)} ${p.form}; não é um número inteiro (não supor que dá para fracionar).`)
+    }
+  }
+  return result
+}
