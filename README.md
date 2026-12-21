@@ -6,6 +6,12 @@ Chat no celular em que a Stefania informa medicamento, dose e apresentação e r
 
 > Os comandos abaixo são de bash. No Windows, use Git Bash ou WSL.
 
+## Publicação atual
+
+- **Servidor:** Edge Function `assistente-doses` no projeto Supabase `locus-contabilidade` (ref `cksyhdpqxxrxyjwsprgj`). Para publicar de novo: `npx supabase functions deploy assistente-doses --project-ref cksyhdpqxxrxyjwsprgj` (a pasta da função no repositório continua `supabase/functions/chat`; renomeie a pasta ou use o deploy pelo painel/MCP).
+- **Site:** `https://paulosergio4.github.io/assistente-de-doses-/`, publicado pelo GitHub Actions (`.github/workflows/pages.yml`) a cada push no `main`. Exige o repositório público (ou GitHub pago) e Settings → Pages → Source: **GitHub Actions**.
+- **Segredos da função:** `ANTHROPIC_API_KEY` e `ALLOWED_EMAILS` (Supabase → Edge Functions → Secrets). `CLAUDE_MODEL` é opcional (padrão `claude-sonnet-5-5`).
+
 ## Rodar local
 
 ```bash
